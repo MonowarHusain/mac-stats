@@ -3525,6 +3525,10 @@ class MacStatsApp(rumps.App):
             f"Open Dashboard ({BIND_HOST}:{self.port})",
             callback=self._open_dashboard,
         )
+        self.about_item = rumps.MenuItem(
+            f"About {APP_NAME} · {APP_VENDOR}",
+            callback=self._on_about,
+        )
         self.quit_item = rumps.MenuItem("Quit", callback=self._on_quit)
 
         self.menu = [
@@ -3550,6 +3554,7 @@ class MacStatsApp(rumps.App):
             self.launch_login_item,
             rumps.separator,
             self.dashboard_item,
+            self.about_item,
             self.quit_item,
         ]
         self._timer = rumps.Timer(self._on_tick, self._active_refresh_sec)
@@ -3929,6 +3934,20 @@ class MacStatsApp(rumps.App):
 
     def _open_dashboard(self, _sender: Any) -> None:
         webbrowser.open(f"http://{BIND_HOST}:{self.port}")
+
+    def _on_about(self, _sender: Any) -> None:
+        message = (
+            f"Air-gapped macOS system telemetry\n"
+            f"Developed by {APP_VENDOR} ({APP_VENDOR_URL})\n"
+            f"Local Dashboard: http://{BIND_HOST}:{self.port}"
+        )
+        if rumps.alert(
+            title=f"{APP_NAME} v{APP_VERSION}",
+            message=message,
+            ok="OK",
+            cancel=f"Visit {APP_VENDOR}",
+        ) == 0:
+            webbrowser.open(APP_VENDOR_URL)
 
     def shutdown(self) -> None:
         """Stop timer, HTTP server, telemetry collector, and release flock."""
