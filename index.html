@@ -1,0 +1,892 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>mac-stats // Lightweight Local Telemetry for macOS</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --card: #11161d;
+      --border: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --dim: #64748b;
+      --cyan: #38bdf8;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --crimson: #ef4444;
+      --violet: #818cf8;
+      --track: #18202c;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      box-shadow: none !important;
+      text-shadow: none !important;
+    }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
+      padding: 20px;
+    }
+    a {
+      color: var(--cyan);
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+    .mono {
+      font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .shell {
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+    .nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+    }
+    .brand-mark { color: var(--cyan); }
+    .tag {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+    }
+    .hero {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 20px;
+      margin-bottom: 16px;
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .hero { grid-template-columns: 1fr; }
+    }
+    h1 {
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin-bottom: 8px;
+    }
+    .lead {
+      color: var(--muted);
+      font-size: 13px;
+      margin-bottom: 14px;
+      max-width: 62ch;
+    }
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      border-radius: 4px;
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .pill-ok { color: var(--green); border-color: #143a2e; }
+    .pill-amber { color: var(--amber); border-color: #4a3510; }
+    .pill-crimson { color: var(--crimson); border-color: #4f1a1d; }
+    .btn {
+      background: var(--bg);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 5px 11px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover {
+      color: var(--text);
+      border-color: #334155;
+    }
+    .btn.active {
+      color: var(--text);
+      border-color: var(--cyan);
+    }
+    .btn-accent {
+      color: var(--amber);
+      border-color: #4a3510;
+    }
+    .btn-accent:hover {
+      color: #fbbf24;
+      border-color: var(--amber);
+    }
+    .menubar-sim {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      position: relative;
+    }
+    .macos-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+      font-size: 11px;
+      color: var(--dim);
+    }
+    .menubar-pill-btn {
+      background: #161d27;
+      color: var(--text);
+      border: 1px solid #334155;
+      border-radius: 4px;
+      padding: 3px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .menubar-pill-btn:hover {
+      border-color: var(--cyan);
+    }
+    .dropdown-preview {
+      background: #0e131a;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 8px;
+      font-size: 11px;
+    }
+    .dropdown-preview.hidden {
+      display: none;
+    }
+    .dd-row {
+      padding: 3px 6px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .dd-sep {
+      height: 1px;
+      background: var(--border);
+      margin: 5px 0;
+    }
+    .dd-toggles {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 4px 6px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 15px;
+    }
+    .col-3 { grid-column: span 3; }
+    .col-4 { grid-column: span 4; }
+    .col-6 { grid-column: span 6; }
+    .col-12 { grid-column: span 12; }
+    @media (max-width: 1060px) {
+      .col-3 { grid-column: span 6; }
+    }
+    @media (max-width: 780px) {
+      .col-3, .col-4, .col-6 { grid-column: span 12; }
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .card-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    .kpi {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .kpi-value {
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .kpi-meta {
+      font-size: 11px;
+      color: var(--muted);
+      text-align: right;
+    }
+    .spark-wrap {
+      width: 100%;
+      height: 46px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      margin-bottom: 10px;
+      overflow: hidden;
+    }
+    .spark-svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .bar-track {
+      width: 100%;
+      height: 8px;
+      background: var(--track);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      overflow: hidden;
+      display: flex;
+      margin-bottom: 8px;
+    }
+    .seg {
+      height: 100%;
+      transition: width 180ms linear;
+    }
+    .seg-cyan { background: var(--cyan); }
+    .seg-violet { background: var(--violet); }
+    .seg-green { background: var(--green); }
+    .seg-amber { background: var(--amber); }
+    .seg-crimson { background: var(--crimson); }
+    .controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .hist-chart {
+      display: flex;
+      align-items: flex-end;
+      gap: 4px;
+      height: 118px;
+      padding: 10px 8px 6px 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow-x: auto;
+    }
+    .hist-col {
+      flex: 1 1 8px;
+      min-width: 5px;
+      max-width: 24px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 4px;
+    }
+    .hist-bar {
+      width: 100%;
+      min-height: 2px;
+      background: var(--cyan);
+      border-radius: 2px 2px 0 0;
+    }
+    .hist-bar.amber { background: var(--amber); }
+    .hist-bar.crimson { background: var(--crimson); }
+    .hist-lbl {
+      font-size: 9px;
+      color: var(--dim);
+      white-space: nowrap;
+    }
+    .hist-summary {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-top: 10px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .code-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 12px;
+      position: relative;
+      overflow-x: auto;
+    }
+    pre {
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--text);
+      white-space: pre;
+    }
+    .copy-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    th, td {
+      text-align: left;
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+    }
+    th {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--dim);
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    .footer {
+      border-top: 1px solid var(--border);
+      padding: 16px 4px 6px 4px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <nav class="nav">
+      <div class="brand">
+        <span class="brand-mark">◈</span>
+        <span class="mono">MAC-STATS // v1.0.0</span>
+        <span class="tag mono">Single-File Python</span>
+        <span class="tag mono">127.0.0.1:4598</span>
+      </div>
+      <div class="nav-links mono">
+        <a href="#simulator">Live Simulator</a>
+        <a href="#setup">Quick Setup</a>
+        <a href="https://github.com/MonowarHusain/mac-stats" target="_blank" rel="noopener">GitHub Repo</a>
+      </div>
+    </nav>
+
+    <section class="hero" id="simulator">
+      <div>
+        <h1>Notch-Safe Telemetry for macOS.</h1>
+        <p class="lead">
+          A single-file Python daemon (<code>monitor.py</code>) uniting a compact menu bar pill,
+          hardened localhost web dashboard, Apple Silicon GPU/thermal sensors, Bluetooth battery readouts,
+          world clocks, and 365-day SQLite WAL peak history — with zero outbound network calls.
+        </p>
+        <div class="badges mono">
+          <span class="pill pill-ok">ZERO OUTBOUND SOCKETS</span>
+          <span class="pill pill-ok">ZERO LOCATION PROMPTS</span>
+          <span class="pill">HOST HEADER GUARD</span>
+          <span class="pill">SQLITE WAL 365D</span>
+        </div>
+        <div class="controls">
+          <button type="button" class="btn btn-accent mono" id="btn-spike">+ Simulate Load Spike</button>
+          <span class="pill mono pill-ok" id="sim-thermal">THERMAL: NOMINAL</span>
+          <span class="pill mono" id="sim-caff">CAFFEINATE: OFF</span>
+        </div>
+      </div>
+
+      <div class="menubar-sim">
+        <div class="macos-bar mono">
+          <span>macOS Menu Bar Preview (click pill)</span>
+          <button type="button" class="menubar-pill-btn mono" id="pill-btn">◈ 18% · 11.4G · 80%</button>
+        </div>
+        <div class="dropdown-preview mono" id="dropdown-preview">
+          <div class="dd-row"><span>CPU</span><span id="dd-cpu">18.0% (User 12.1% · Sys 5.9%)</span></div>
+          <div class="dd-row"><span>RAM</span><span id="dd-ram">11.4G / 16.0G (4.6G avail)</span></div>
+          <div class="dd-row"><span>Battery</span><span id="dd-batt">80% (80% Hold) · 100% Health</span></div>
+          <div class="dd-row"><span>GPU</span><span id="dd-gpu">14% · 384M</span></div>
+          <div class="dd-row"><span>Thermal</span><span id="dd-therm">Nominal</span></div>
+          <div class="dd-sep"></div>
+          <div class="dd-row"><span>Menu Bar Pill Toggles</span><span></span></div>
+          <div class="dd-toggles">
+            <button type="button" class="btn active" id="tog-cpu">✓ CPU</button>
+            <button type="button" class="btn active" id="tog-ram">✓ RAM</button>
+            <button type="button" class="btn active" id="tog-batt">✓ Battery</button>
+            <button type="button" class="btn" id="tog-gpu">GPU</button>
+          </div>
+          <div class="dd-sep"></div>
+          <div class="dd-row"><span>Bluetooth</span><span>AirPods Pro · L:92% R:90%</span></div>
+          <div class="dd-row"><span>World Clock</span><span>Dhaka 23:15 · NYC 12:15</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="card col-3">
+        <div class="card-head">
+          <span class="card-title">CPU (60s)</span>
+          <span class="tag mono" id="sim-load">Load 1.92</span>
+        </div>
+        <div class="kpi">
+          <div class="kpi-value mono" id="sim-cpu">18.0%</div>
+          <div class="kpi-meta mono" id="sim-cpu-split">12.1U / 5.9S</div>
+        </div>
+        <div class="spark-wrap"><svg class="spark-svg" id="spark-cpu" viewBox="0 0 240 46" preserveAspectRatio="none"></svg></div>
+        <div class="bar-track"><div class="seg seg-cyan" id="bar-cpu" style="width:18%"></div></div>
+      </div>
+
+      <div class="card col-3">
+        <div class="card-head">
+          <span class="card-title">Apple Silicon GPU</span>
+          <span class="tag mono">IOAccelerator</span>
+        </div>
+        <div class="kpi">
+          <div class="kpi-value mono" id="sim-gpu">14%</div>
+          <div class="kpi-meta mono" id="sim-gpu-mem">384M used</div>
+        </div>
+        <div class="spark-wrap"><svg class="spark-svg" id="spark-gpu" viewBox="0 0 240 46" preserveAspectRatio="none"></svg></div>
+        <div class="bar-track"><div class="seg seg-cyan" id="bar-gpu" style="width:14%"></div></div>
+      </div>
+
+      <div class="card col-3">
+        <div class="card-head">
+          <span class="card-title">Unified Memory</span>
+          <span class="tag mono">16.0G</span>
+        </div>
+        <div class="kpi">
+          <div class="kpi-value mono" id="sim-ram">11.4G</div>
+          <div class="kpi-meta mono" id="sim-ram-avail">4.6G free</div>
+        </div>
+        <div class="spark-wrap"><svg class="spark-svg" id="spark-ram" viewBox="0 0 240 46" preserveAspectRatio="none"></svg></div>
+        <div class="bar-track">
+          <div class="seg seg-cyan" id="bar-ram" style="width:46%"></div>
+          <div class="seg seg-violet" id="bar-comp" style="width:25%"></div>
+        </div>
+      </div>
+
+      <div class="card col-3">
+        <div class="card-head">
+          <span class="card-title">Disk &amp; Network</span>
+          <span class="tag mono" id="sim-vpn">VPN: DOWN</span>
+        </div>
+        <div class="kpi">
+          <div class="kpi-value mono" id="sim-net">428 KB/s</div>
+          <div class="kpi-meta mono" id="sim-disk">R 1.4 · W 0.8 MB/s</div>
+        </div>
+        <div class="spark-wrap"><svg class="spark-svg" id="spark-io" viewBox="0 0 240 46" preserveAspectRatio="none"></svg></div>
+        <div class="bar-track"><div class="seg seg-green" style="width:34%"></div></div>
+      </div>
+
+      <div class="card col-12">
+        <div class="card-head">
+          <span class="card-title">365-Day Peak History (SQLite WAL Simulator)</span>
+          <div class="controls">
+            <button type="button" class="btn active" id="h-m-cpu">CPU</button>
+            <button type="button" class="btn" id="h-m-gpu">GPU</button>
+            <button type="button" class="btn" id="h-m-ram">RAM</button>
+            <span class="tag mono">|</span>
+            <button type="button" class="btn active" id="h-r-7">7D</button>
+            <button type="button" class="btn" id="h-r-30">30D</button>
+            <button type="button" class="btn" id="h-r-365">1Y</button>
+          </div>
+        </div>
+        <div class="hist-chart" id="hist-chart"></div>
+        <div class="hist-summary mono" id="hist-summary"></div>
+      </div>
+    </section>
+
+    <section class="grid" id="setup">
+      <div class="card col-6">
+        <div class="card-head">
+          <span class="card-title">Quick Start &amp; CLI</span>
+          <div class="controls">
+            <button type="button" class="btn active" id="tab-venv">Virtualenv Run</button>
+            <button type="button" class="btn" id="tab-agent">LaunchAgent Auto-Start</button>
+            <button type="button" class="btn" id="tab-curl">curl /api/stats</button>
+          </div>
+        </div>
+        <div class="copy-row">
+          <span class="tag mono" id="setup-subtitle">Run mac-stats locally inside .venv</span>
+          <button type="button" class="btn mono" id="btn-copy">Copy</button>
+        </div>
+        <div class="code-box">
+          <pre class="mono" id="setup-code"></pre>
+        </div>
+      </div>
+
+      <div class="card col-6">
+        <div class="card-head">
+          <span class="card-title">Design Guarantees</span>
+          <span class="tag mono">MIT License</span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Guarantee</th>
+              <th>Implementation</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Loopback Isolation</td>
+              <td class="mono">127.0.0.1:4598..4610 + Host header 403</td>
+            </tr>
+            <tr>
+              <td>Process Privacy</td>
+              <td class="mono">Reads name + PID + RSS only (never cmdline)</td>
+            </tr>
+            <tr>
+              <td>Zero Telemetry Leaks</td>
+              <td class="mono">No WAN IP, no Wi-Fi SSID, no BT MAC addresses</td>
+            </tr>
+            <tr>
+              <td>XSS Prevention</td>
+              <td class="mono">textContent / createTextNode only; zero innerHTML</td>
+            </tr>
+            <tr>
+              <td>Sleep/Wake Guard</td>
+              <td class="mono">Clamps dt &gt;= 0.5s, drops I/O samples &gt; 10.0s</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <div>
+        Built by <strong>Monowar Husain</strong> · MIT Licensed · Zero-bloat macOS telemetry.
+      </div>
+      <div class="footer-links mono">
+        <a href="https://github.com/MonowarHusain" target="_blank" rel="noopener">github.com/MonowarHusain</a>
+        <a href="https://mono.bro.bd" target="_blank" rel="noopener">mono.bro.bd</a>
+        <a href="https://github.com/MonowarHusain/mac-stats" target="_blank" rel="noopener">mac-stats (MIT)</a>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+      var SVG_NS = "http://www.w3.org/2000/svg";
+      var el = function (id) { return document.getElementById(id); };
+      var clearNode = function (node) { while (node.firstChild) node.removeChild(node.firstChild); };
+
+      var pillState = { cpu: true, ram: true, battery: true, gpu: false };
+      var spikeRemaining = 0;
+      var cpuVal = 18.0;
+      var gpuVal = 14.0;
+      var ramGb = 11.4;
+      var ioVal = 428;
+
+      var rings = {
+        cpu: [14, 16, 15, 19, 17, 18, 21, 16, 15, 18, 17, 19, 18, 16, 18],
+        gpu: [10, 12, 11, 14, 13, 15, 12, 11, 14, 16, 13, 12, 14, 15, 14],
+        ram: [69, 70, 70, 71, 71, 70, 71, 71, 72, 71, 71, 71, 71, 71, 71],
+        io: [220, 310, 290, 410, 380, 450, 360, 290, 420, 510, 390, 340, 440, 410, 428]
+      };
+
+      var histData = [];
+      for (var d = 364; d >= 0; d--) {
+        var dt = new Date(Date.now() - d * 86400000);
+        var iso = dt.toISOString().slice(0, 10);
+        var seed = (d * 37 + 13) % 100;
+        histData.push({
+          date: iso,
+          peak_cpu: 28 + (seed % 64),
+          peak_gpu: 16 + ((seed * 3) % 72),
+          peak_ram_pct: 58 + (seed % 34)
+        });
+      }
+      var histMetric = "peak_cpu";
+      var histDays = 7;
+
+      function pushRing(arr, val) {
+        arr.push(val);
+        if (arr.length > 30) arr.shift();
+      }
+
+      function renderSpark(svgId, arr, maxVal, stroke) {
+        var svg = el(svgId);
+        clearNode(svg);
+        var w = 240, h = 46, pad = 3;
+        var peak = maxVal > 0 ? maxVal : Math.max(100, Math.max.apply(null, arr) * 1.15);
+        var pts = [];
+        for (var i = 0; i < arr.length; i++) {
+          var x = arr.length === 1 ? w : ((30 - arr.length + i) / 29) * w;
+          var r = Math.max(0, Math.min(1, arr[i] / peak));
+          var y = (h - pad) - r * (h - pad * 2);
+          pts.push(x.toFixed(1) + "," + y.toFixed(1));
+        }
+        var poly = document.createElementNS(SVG_NS, "polyline");
+        poly.setAttribute("fill", "none");
+        poly.setAttribute("stroke", stroke);
+        poly.setAttribute("stroke-width", "1.75");
+        poly.setAttribute("points", pts.join(" "));
+        svg.appendChild(poly);
+      }
+
+      function updatePillText() {
+        var parts = [];
+        if (pillState.cpu) parts.push(Math.round(cpuVal) + "%");
+        if (pillState.ram) parts.push(ramGb.toFixed(1) + "G");
+        if (pillState.battery) parts.push("80%");
+        if (pillState.gpu) parts.push("G" + Math.round(gpuVal) + "%");
+        el("pill-btn").textContent = parts.length ? "◈ " + parts.join(" · ") : "◈";
+      }
+
+      el("pill-btn").addEventListener("click", function () {
+        el("dropdown-preview").classList.toggle("hidden");
+      });
+
+      [
+        ["tog-cpu", "cpu", "CPU"],
+        ["tog-ram", "ram", "RAM"],
+        ["tog-batt", "battery", "Battery"],
+        ["tog-gpu", "gpu", "GPU"]
+      ].forEach(function (item) {
+        el(item[0]).addEventListener("click", function () {
+          pillState[item[1]] = !pillState[item[1]];
+          var btn = el(item[0]);
+          btn.classList.toggle("active", pillState[item[1]]);
+          btn.textContent = (pillState[item[1]] ? "✓ " : "") + item[2];
+          updatePillText();
+        });
+      });
+
+      el("btn-spike").addEventListener("click", function () {
+        spikeRemaining = 5;
+        stepSim();
+      });
+
+      function stepSim() {
+        if (spikeRemaining > 0) {
+          spikeRemaining--;
+          cpuVal = Math.min(96, 82 + Math.random() * 13);
+          gpuVal = Math.min(94, 74 + Math.random() * 18);
+          ramGb = 13.8;
+          ioVal = 2400 + Math.round(Math.random() * 1800);
+        } else {
+          cpuVal = Math.max(8, Math.min(34, cpuVal + (Math.random() - 0.5) * 7));
+          gpuVal = Math.max(5, Math.min(28, gpuVal + (Math.random() - 0.5) * 6));
+          ramGb = 11.2 + (Math.random() - 0.5) * 0.4;
+          ioVal = Math.max(120, Math.min(820, ioVal + Math.round((Math.random() - 0.5) * 180)));
+        }
+        var ramPct = (ramGb / 16.0) * 100;
+        pushRing(rings.cpu, cpuVal);
+        pushRing(rings.gpu, gpuVal);
+        pushRing(rings.ram, ramPct);
+        pushRing(rings.io, ioVal);
+
+        var therm = cpuVal >= 85 ? "Serious" : (cpuVal >= 65 ? "Fair" : "Nominal");
+        var thermPill = el("sim-thermal");
+        thermPill.className = "pill mono";
+        thermPill.textContent = "THERMAL: " + therm.toUpperCase();
+        if (therm === "Serious") thermPill.classList.add("pill-crimson");
+        else if (therm === "Fair") thermPill.classList.add("pill-amber");
+        else thermPill.classList.add("pill-ok");
+
+        var caffPill = el("sim-caff");
+        caffPill.className = "pill mono";
+        if (spikeRemaining > 0) {
+          caffPill.textContent = "CAFFEINATE: ON";
+          caffPill.classList.add("pill-amber");
+        } else {
+          caffPill.textContent = "CAFFEINATE: OFF";
+        }
+
+        var cpuColor = cpuVal >= 85 ? "#ef4444" : (cpuVal >= 65 ? "#f59e0b" : "#38bdf8");
+        var gpuColor = gpuVal >= 85 ? "#ef4444" : (gpuVal >= 65 ? "#f59e0b" : "#38bdf8");
+        renderSpark("spark-cpu", rings.cpu, 100, cpuColor);
+        renderSpark("spark-gpu", rings.gpu, 100, gpuColor);
+        renderSpark("spark-ram", rings.ram, 100, ramPct >= 85 ? "#ef4444" : "#38bdf8");
+        renderSpark("spark-io", rings.io, 0, "#38bdf8");
+
+        el("sim-cpu").textContent = cpuVal.toFixed(1) + "%";
+        el("sim-cpu-split").textContent = (cpuVal * 0.68).toFixed(1) + "U / " + (cpuVal * 0.32).toFixed(1) + "S";
+        el("bar-cpu").style.width = cpuVal.toFixed(1) + "%";
+        el("bar-cpu").style.background = cpuColor;
+        el("sim-load").textContent = "Load " + (1.2 + cpuVal / 25).toFixed(2);
+
+        el("sim-gpu").textContent = Math.round(gpuVal) + "%";
+        el("sim-gpu-mem").textContent = Math.round(320 + gpuVal * 8) + "M used";
+        el("bar-gpu").style.width = gpuVal.toFixed(1) + "%";
+        el("bar-gpu").style.background = gpuColor;
+
+        el("sim-ram").textContent = ramGb.toFixed(1) + "G";
+        el("sim-ram-avail").textContent = (16.0 - ramGb).toFixed(1) + "G free";
+        el("bar-ram").style.width = Math.max(0, ramPct - 24).toFixed(1) + "%";
+
+        el("sim-net").textContent = ioVal >= 1024 ? (ioVal / 1024).toFixed(2) + " MB/s" : ioVal + " KB/s";
+        el("sim-disk").textContent = "R " + (spikeRemaining > 0 ? "18.4" : "1.4") + " · W " + (spikeRemaining > 0 ? "9.2" : "0.8") + " MB/s";
+
+        el("dd-cpu").textContent = cpuVal.toFixed(1) + "% (User " + (cpuVal * 0.68).toFixed(1) + "% · Sys " + (cpuVal * 0.32).toFixed(1) + "%)";
+        el("dd-ram").textContent = ramGb.toFixed(1) + "G / 16.0G (" + (16.0 - ramGb).toFixed(1) + "G avail)";
+        el("dd-gpu").textContent = Math.round(gpuVal) + "% · " + Math.round(320 + gpuVal * 8) + "M";
+        el("dd-therm").textContent = therm;
+        updatePillText();
+      }
+
+      function renderHistory() {
+        var chart = el("hist-chart");
+        var summary = el("hist-summary");
+        clearNode(chart);
+        clearNode(summary);
+        var slice = histData.slice(-histDays);
+        var maxPeak = 0;
+        slice.forEach(function (row) {
+          var v = Number(row[histMetric] || 0);
+          if (v > maxPeak) maxPeak = v;
+          var col = document.createElement("div");
+          col.className = "hist-col";
+          col.title = row.date + ": " + v.toFixed(1) + "%";
+          var bar = document.createElement("div");
+          bar.className = "hist-bar";
+          bar.style.height = Math.max(4, Math.min(100, v)).toFixed(1) + "%";
+          if (v >= 85) bar.classList.add("crimson");
+          else if (v >= 70) bar.classList.add("amber");
+          col.appendChild(bar);
+          if (slice.length <= 14) {
+            var lbl = document.createElement("div");
+            lbl.className = "hist-lbl mono";
+            lbl.textContent = row.date.slice(5);
+            col.appendChild(lbl);
+          }
+          chart.appendChild(col);
+        });
+        [
+          "Range: " + slice.length + " days",
+          "Peak: " + maxPeak.toFixed(1) + "%",
+          "Backing Store: ~/.mac-stats/history.db (SQLite WAL)"
+        ].forEach(function (txt) {
+          var s = document.createElement("span");
+          s.textContent = txt;
+          summary.appendChild(s);
+        });
+      }
+
+      var mBtns = [["h-m-cpu", "peak_cpu"], ["h-m-gpu", "peak_gpu"], ["h-m-ram", "peak_ram_pct"]];
+      mBtns.forEach(function (p) {
+        el(p[0]).addEventListener("click", function () {
+          histMetric = p[1];
+          mBtns.forEach(function (x) { el(x[0]).classList.remove("active"); });
+          el(p[0]).classList.add("active");
+          renderHistory();
+        });
+      });
+
+      var rBtns = [["h-r-7", 7], ["h-r-30", 30], ["h-r-365", 365]];
+      rBtns.forEach(function (p) {
+        el(p[0]).addEventListener("click", function () {
+          histDays = p[1];
+          rBtns.forEach(function (x) { el(x[0]).classList.remove("active"); });
+          el(p[0]).classList.add("active");
+          renderHistory();
+        });
+      });
+
+      var setupSnippets = {
+        venv: {
+          sub: "Run mac-stats locally inside .venv",
+          code: "git clone https://github.com/MonowarHusain/mac-stats.git\ncd mac-stats\npython3 -m venv .venv\n.venv/bin/pip install -r requirements.txt\n.venv/bin/python monitor.py"
+        },
+        agent: {
+          sub: "Install ~/Library/LaunchAgents/com.imono.mac-stats.plist",
+          code: "# Auto-start on login (probes 4598..4610)\n.venv/bin/python monitor.py --install-agent\n\n# Uninstall LaunchAgent\n.venv/bin/python monitor.py --uninstall-agent"
+        },
+        curl: {
+          sub: "Query live local telemetry JSON on 127.0.0.1:4598",
+          code: "curl -s http://127.0.0.1:4598/api/stats | python3 -m json.tool\n\n# Trigger immediate slow/medium sensor scan\ncurl -s -X POST http://127.0.0.1:4598/api/refresh"
+        }
+      };
+      var activeTab = "venv";
+      function renderSetupTab(key) {
+        activeTab = key;
+        ["venv", "agent", "curl"].forEach(function (k) {
+          el("tab-" + k).classList.toggle("active", k === key);
+        });
+        el("setup-subtitle").textContent = setupSnippets[key].sub;
+        el("setup-code").textContent = setupSnippets[key].code;
+      }
+      el("tab-venv").addEventListener("click", function () { renderSetupTab("venv"); });
+      el("tab-agent").addEventListener("click", function () { renderSetupTab("agent"); });
+      el("tab-curl").addEventListener("click", function () { renderSetupTab("curl"); });
+
+      el("btn-copy").addEventListener("click", function () {
+        var txt = setupSnippets[activeTab].code;
+        var btn = el("btn-copy");
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(function () {
+            btn.textContent = "Copied";
+            setTimeout(function () { btn.textContent = "Copy"; }, 1200);
+          });
+        } else {
+          var ta = document.createElement("textarea");
+          ta.value = txt;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+          btn.textContent = "Copied";
+          setTimeout(function () { btn.textContent = "Copy"; }, 1200);
+        }
+      });
+
+      renderSetupTab("venv");
+      renderHistory();
+      stepSim();
+      setInterval(stepSim, 2000);
+    })();
+  </script>
+</body>
+</html>
