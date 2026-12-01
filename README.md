@@ -26,7 +26,7 @@ Single-file, privacy-first macOS system telemetry (`monitor.py`) pairing a notch
 | --- | --- | --- |
 | **Architecture** | Single-file Python (`monitor.py`) | Multi-module Swift app bundle |
 | **Menu Bar Layout** | Notch-safe single pill (`◈ 14% · 11.2G · 80%`) with per-metric toggles | Multiple separate menu bar widgets |
-| **RAM Footprint** | Lightweight Python daemon (~30–45 MB RSS) | Larger native SwiftUI/AppKit multi-module runtime |
+| **RAM Footprint** | **~55 MB `phys_footprint`** on Apple Silicon (Python + PyObjC Cocoa bridge; `phys_footprint` / Activity Monitor includes compressed/shared dirty pages beyond raw `RSS`) | **~185 MB `phys_footprint`** across multi-module SwiftUI/AppKit widgets |
 | **Outbound Network** | **Zero** outbound sockets (strictly offline) | Optional update/external IP checks |
 | **Location Services** | **Zero** Location Services prompts (no Wi-Fi SSID queries) | Prompts for Location Services to read Wi-Fi SSID |
 | **Local JSON API** | Built-in `GET /api/stats` & `POST /api/refresh` on `127.0.0.1` | No built-in HTTP JSON API |
