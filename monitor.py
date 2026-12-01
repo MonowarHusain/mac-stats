@@ -3356,6 +3356,18 @@ class MacStatsApp(rumps.App):
         self.cpu_item = rumps.MenuItem("CPU: --%", callback=None)
         self.load_item = rumps.MenuItem("Load: -- · -- · --", callback=None)
         self.gpu_item = rumps.MenuItem("GPU: --", callback=None)
+        self.gpu_sub_hist = rumps.MenuItem("▁▁▁▁▁▁▁▁  Utilisation: --%", callback=None)
+        self.gpu_sub_split = rumps.MenuItem("Renderer: --% | Tiler: --%", callback=None)
+        self.gpu_sub_mem = rumps.MenuItem("Memory Usage: -- / -- MB", callback=None)
+        self.gpu_sub_chart = rumps.MenuItem("Open GPU Charts ↗", callback=self._make_open_section("gpu"))
+        for sub_item in (
+            self.gpu_sub_hist,
+            self.gpu_sub_split,
+            self.gpu_sub_mem,
+            rumps.separator,
+            self.gpu_sub_chart,
+        ):
+            self.gpu_item.add(sub_item)
         self.ram_item = rumps.MenuItem("RAM: --G / --G (--%)", callback=None)
         self.ram_sub_hist = rumps.MenuItem("▁▁▁▁▁▁▁▁  Pressure: -- (--%)", callback=None)
         self.ram_sub_used = rumps.MenuItem("Used: -- GB (--%) | Free: -- GB", callback=None)
@@ -3694,10 +3706,22 @@ class MacStatsApp(rumps.App):
         gpu = snap.get("gpu") or {}
         if gpu.get("available") and gpu.get("device_percent") is not None:
             gpu_name = str(gpu.get("name") or "GPU")[:16]
+            gpu_pct = float(gpu["device_percent"])
             gpu_mem = f" · {gpu['memory_used_mb']:.0f}/{gpu['memory_alloc_mb']:.0f}M" if gpu.get("memory_used_mb") is not None and gpu.get("memory_alloc_mb") is not None else ""
-            self._set_item_title(self.gpu_item, f"GPU: {gpu_name} · {gpu['device_percent']:.0f}%{gpu_mem}")
+            self._set_item_title(self.gpu_item, f"GPU: {gpu_name} · {gpu_pct:.0f}%{gpu_mem}")
+            g_hist = sparkline((snap.get("roll_history") or {}).get("gpu_pct") or [gpu_pct], 0.0, 100.0)
+            self._set_item_title(self.gpu_sub_hist, f"{g_hist}  Utilisation: {gpu_pct:.0f}%")
+            ren_str = f"{gpu['renderer_percent']:.0f}%" if gpu.get("renderer_percent") is not None else "N/A"
+            til_str = f"{gpu['tiler_percent']:.0f}%" if gpu.get("tiler_percent") is not None else "N/A"
+            self._set_item_title(self.gpu_sub_split, f"Renderer: {ren_str} | Tiler: {til_str}")
+            u_mb = f"{gpu['memory_used_mb']:.0f}" if gpu.get("memory_used_mb") is not None else "--"
+            a_mb = f"{gpu['memory_alloc_mb']:.0f}" if gpu.get("memory_alloc_mb") is not None else "--"
+            self._set_item_title(self.gpu_sub_mem, f"Memory Usage: {u_mb} / {a_mb} MB")
         else:
             self._set_item_title(self.gpu_item, "GPU: N/A")
+            self._set_item_title(self.gpu_sub_hist, "▁▁▁▁▁▁▁▁  Utilisation: N/A")
+            self._set_item_title(self.gpu_sub_split, "Renderer: N/A | Tiler: N/A")
+            self._set_item_title(self.gpu_sub_mem, "Memory Usage: N/A")
 
         mem = snap["memory"]
         ram_pct = float(mem.get("used_pct") if mem.get("used_pct") is not None else mem.get("used_percent", 0.0))
