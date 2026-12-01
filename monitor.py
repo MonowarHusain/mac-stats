@@ -51,6 +51,7 @@ ALLOWED_HOSTS = {f"{BIND_HOST}:{BIND_PORT}", f"localhost:{BIND_PORT}"}
 FAST_INTERVAL_SEC = 1.5
 UI_REFRESH_INTERVAL_SEC = 1.5
 PROCESS_INTERVAL_SEC = 5.0
+BATTERY_INTERVAL_SEC = 5.0
 MEDIUM_INTERVAL_SEC = 10.0
 SLOW_INTERVAL_SEC = 60.0
 SPIKE_GUARD_MAX_DT_SEC = 10.0
@@ -72,15 +73,14 @@ STATE: Dict[str, Any] = {}
 
 _VM_PAGE_SIZE_RE = re.compile(r"page size of (\d+) bytes")
 _VM_COMPRESSED_RE = re.compile(r"Pages occupied by compressor:\s+(\d+)")
-_PMSET_BATT_RE = re.compile(r"(\d+)%;\s*([^;]+)")
 
 
 def _to_signed_64(value: Optional[int]) -> Optional[int]:
     """Convert an unsigned 64-bit integer from IORegistry to signed."""
     if value is None:
         return None
-    if value >= (1 << 63):
-        return value - (1 << 64)
+    if value > (2**63 - 1):
+        value -= 2**64
     return value
 
 
@@ -108,7 +108,7 @@ def _read_compressed_bytes() -> int:
 
 def _read_ioreg_battery() -> Optional[Dict[str, Any]]:
     """Query AppleSmartBattery via ioreg plist output; returns None on desktops."""
-    raw = _run_cmd(["ioreg", "-ar", "-c", "AppleSmartBattery"])
+    raw = _run_cmd(["ioreg", "-rn", "AppleSmartBattery", "-a"])
     if not raw or not raw.strip():
         return None
     try:
@@ -121,21 +121,6 @@ def _read_ioreg_battery() -> Optional[Dict[str, Any]]:
     if not isinstance(entry, dict) or entry.get("BatteryInstalled") is False:
         return None
     return entry
-
-
-def _read_pmset_battery() -> Dict[str, Any]:
-    """Parse power source and charging summary from pmset -g batt."""
-    raw = _run_cmd(["pmset", "-g", "batt"])
-    if not raw:
-        return {"source": None, "state": None, "has_battery": False}
-    text = raw.decode("utf-8", errors="replace")
-    source = "AC" if "'AC Power'" in text else ("Battery" if "'Battery Power'" in text else None)
-    has_battery = "InternalBattery" in text
-    state = None
-    match = _PMSET_BATT_RE.search(text)
-    if match:
-        state = match.group(2).strip().lower()
-    return {"source": source, "state": state, "has_battery": has_battery}
 
 
 def collect_cpu() -> Dict[str, Any]:
@@ -193,95 +178,132 @@ def collect_memory() -> Dict[str, Any]:
 
 
 def collect_battery() -> Dict[str, Any]:
-    """Collect battery and power metrics, handling desktop Macs without a battery."""
-    ps_batt = psutil.sensors_battery()
-    pmset = _read_pmset_battery()
+    """Collect AppleSmartBattery metrics via ioreg plistlib with psutil fallback."""
     ioreg = _read_ioreg_battery()
+    ps_batt = psutil.sensors_battery()
 
-    if ps_batt is None and ioreg is None and not pmset["has_battery"]:
+    if ioreg is None and ps_batt is None:
         return {
             "present": False,
             "has_battery": False,
             "percent": None,
-            "power_source": pmset["source"] or "AC",
+            "power_source": "AC",
             "plugged_in": True,
             "charging": False,
             "charge_hold_80": False,
             "cycle_count": None,
+            "health_pct": None,
             "health_percent": None,
-            "watts": None,
+            "watts": 0.0,
+            "amperage_ma": 0,
+            "voltage_mv": 0,
             "system_watts": None,
-            "adapter_watts": None,
+            "adapter_watts": 0,
+            "time_remaining_min": None,
+            "time_remaining_text": "--",
             "state": "ac_only",
+            "state_label": "AC Only",
         }
 
-    plugged_in = bool(ps_batt.power_plugged) if ps_batt is not None else (pmset["source"] == "AC")
-    if ioreg and "ExternalConnected" in ioreg:
-        plugged_in = bool(ioreg["ExternalConnected"])
+    plugged_in = bool(ioreg.get("ExternalConnected")) if ioreg is not None and "ExternalConnected" in ioreg else bool(ps_batt and ps_batt.power_plugged)
+    is_charging = bool(ioreg.get("IsCharging")) if ioreg is not None else False
 
-    percent: Optional[float] = round(float(ps_batt.percent), 1) if ps_batt is not None else None
-    if percent is None and ioreg and ioreg.get("CurrentCapacity") is not None:
-        percent = round(float(ioreg["CurrentCapacity"]), 1)
+    percent: Optional[float] = None
+    if ioreg is not None:
+        curr_cap = ioreg.get("CurrentCapacity")
+        max_cap = ioreg.get("MaxCapacity")
+        if max_cap == 100 and curr_cap is not None:
+            percent = round(float(curr_cap), 1)
+        elif ps_batt is not None:
+            percent = round(float(ps_batt.percent), 1)
+        elif curr_cap is not None and max_cap:
+            percent = round((float(curr_cap) / float(max_cap)) * 100.0, 1)
+    elif ps_batt is not None:
+        percent = round(float(ps_batt.percent), 1)
 
-    is_charging = bool(ioreg.get("IsCharging")) if ioreg is not None else (pmset["state"] == "charging")
-    pmset_not_charging = pmset["state"] in ("not charging", "ac attached")
-
-    charge_hold_80 = bool(
-        plugged_in
-        and not is_charging
-        and percent is not None
-        and 78.0 <= percent <= 82.0
-        and (pmset_not_charging or (ioreg is not None and not ioreg.get("IsCharging", False)))
-    )
+    if is_charging:
+        state = "charging"
+        state_label = "Charging"
+        charge_hold_80 = False
+    elif plugged_in and percent is not None and percent < 100.0:
+        state = "hold_ac"
+        state_label = "On Hold (AC)"
+        charge_hold_80 = 78.0 <= percent <= 82.0
+    elif plugged_in and percent is not None and percent >= 100.0:
+        state = "charged"
+        state_label = "Charged (AC)"
+        charge_hold_80 = False
+    else:
+        state = "discharging"
+        state_label = "Discharging"
+        charge_hold_80 = False
 
     cycle_count: Optional[int] = None
-    health_percent: Optional[float] = None
-    watts: Optional[float] = None
+    health_pct: Optional[float] = None
+    watts: float = 0.0
+    amperage_ma: int = 0
+    voltage_mv: int = 0
     system_watts: Optional[float] = None
-    adapter_watts: Optional[int] = None
+    adapter_watts: int = 0
+    time_remaining_min: Optional[int] = None
 
-    if ioreg:
+    if ioreg is not None:
         if ioreg.get("CycleCount") is not None:
             cycle_count = int(ioreg["CycleCount"])
 
         batt_data = ioreg.get("BatteryData") or {}
-        design_cap = batt_data.get("DesignCapacity") or ioreg.get("DesignCapacity")
-        full_cap = (
-            batt_data.get("FullChargeCapacity")
-            or ioreg.get("AppleRawMaxCapacity")
+        design_cap = ioreg.get("DesignCapacity") or batt_data.get("DesignCapacity")
+        nominal_cap = (
+            ioreg.get("NominalChargeCapacity")
             or batt_data.get("NominalChargeCapacity")
+            or ioreg.get("AppleRawMaxCapacity")
+            or batt_data.get("FullChargeCapacity")
         )
-        if design_cap and full_cap and float(design_cap) > 0:
-            health_percent = round(min(100.0, (float(full_cap) / float(design_cap)) * 100.0), 1)
+        if design_cap and nominal_cap and float(design_cap) > 0:
+            health_pct = round(min(100.0, (float(nominal_cap) / float(design_cap)) * 100.0), 1)
         elif ioreg.get("MaxCapacity") is not None and float(ioreg["MaxCapacity"]) <= 100.0:
-            health_percent = round(float(ioreg["MaxCapacity"]), 1)
+            health_pct = round(float(ioreg["MaxCapacity"]), 1)
+
+        raw_voltage = ioreg.get("Voltage")
+        voltage_mv = int(raw_voltage) if raw_voltage is not None else 0
+        amp_raw = ioreg.get("InstantAmperage")
+        if amp_raw is None:
+            amp_raw = ioreg.get("Amperage")
+        if amp_raw is not None:
+            amperage_ma = int(_to_signed_64(int(amp_raw)) or 0)
+
+        if voltage_mv > 0 and amperage_ma != 0:
+            watts = round((voltage_mv / 1000.0) * (amperage_ma / 1000.0), 1)
 
         telemetry = ioreg.get("PowerTelemetryData") or {}
         if telemetry.get("SystemLoad") is not None:
             system_watts = round(abs(float(telemetry["SystemLoad"])) / 1000.0, 1)
 
-        voltage_mv = ioreg.get("Voltage")
-        amp_raw = ioreg.get("InstantAmperage")
-        if amp_raw is None:
-            amp_raw = ioreg.get("Amperage")
-        amp_ma = _to_signed_64(int(amp_raw)) if amp_raw is not None else None
-        if voltage_mv is not None and amp_ma is not None and amp_ma != 0:
-            watts = round(abs(float(voltage_mv) * float(amp_ma)) / 1_000_000.0, 1)
-        elif telemetry.get("BatteryPower") is not None:
-            watts = round(abs(float(telemetry["BatteryPower"])) / 1000.0, 1)
-
         adapter = ioreg.get("AdapterDetails") or {}
         if plugged_in and adapter.get("Watts") is not None:
             adapter_watts = int(adapter["Watts"])
 
-    if charge_hold_80:
-        state = "hold_80"
-    elif is_charging:
-        state = "charging"
-    elif plugged_in:
-        state = "plugged"
+        raw_tte = ioreg.get("AvgTimeToEmpty")
+        if raw_tte is None:
+            raw_tte = batt_data.get("AvgTimeToEmpty")
+        if raw_tte is None:
+            raw_tte = ioreg.get("TimeRemaining")
+        if raw_tte is not None:
+            tte_int = int(raw_tte)
+            if 0 < tte_int < 65535:
+                time_remaining_min = tte_int
+    elif ps_batt is not None:
+        secs = getattr(ps_batt, "secsleft", None)
+        if isinstance(secs, (int, float)) and secs > 0:
+            time_remaining_min = int(secs // 60)
+
+    if time_remaining_min is not None:
+        hrs, mins = divmod(time_remaining_min, 60)
+        time_remaining_text = f"{hrs}h {mins:02d}m" if hrs > 0 else f"{mins}m"
+    elif state in ("charging", "discharging"):
+        time_remaining_text = "Calculating..."
     else:
-        state = "discharging"
+        time_remaining_text = "--"
 
     return {
         "present": True,
@@ -292,11 +314,17 @@ def collect_battery() -> Dict[str, Any]:
         "charging": is_charging,
         "charge_hold_80": charge_hold_80,
         "cycle_count": cycle_count,
-        "health_percent": health_percent,
+        "health_pct": health_pct,
+        "health_percent": health_pct,
         "watts": watts,
+        "amperage_ma": amperage_ma,
+        "voltage_mv": voltage_mv,
         "system_watts": system_watts,
         "adapter_watts": adapter_watts,
+        "time_remaining_min": time_remaining_min,
+        "time_remaining_text": time_remaining_text,
         "state": state,
+        "state_label": state_label,
     }
 
 
@@ -990,6 +1018,8 @@ class TelemetryCollector:
         self._net_session_base: Optional[Tuple[int, int]] = None
         self._last_proc_mono: Optional[float] = None
         self._cached_procs: Dict[str, List[Dict[str, Any]]] = {"by_cpu": [], "by_ram": []}
+        self._last_battery_mono: Optional[float] = None
+        self._cached_battery: Dict[str, Any] = {}
 
     def _prime_counters(self) -> None:
         """Prime psutil interval-less CPU counters and I/O baselines on worker thread."""
@@ -1097,6 +1127,7 @@ class TelemetryCollector:
 
     def trigger_slow_refresh(self) -> None:
         """Wake medium and slow worker threads immediately for on-demand refresh."""
+        self._last_battery_mono = None
         self._medium_refresh_event.set()
         self._slow_refresh_event.set()
 
@@ -1111,6 +1142,10 @@ class TelemetryCollector:
                 "by_cpu": list(self._cached_procs.get("by_cpu") or []),
                 "by_ram": list(self._cached_procs.get("by_ram") or []),
             }
+            if self._last_battery_mono is None or (now_mono - self._last_battery_mono) >= BATTERY_INTERVAL_SEC:
+                self._cached_battery = collect_battery()
+                self._last_battery_mono = now_mono
+            battery_data = dict(self._cached_battery)
             disk_data, net_data, spike_guarded = self._compute_disk_and_net()
             with STATE_LOCK:
                 medium_copy = dict(self._medium_data)
@@ -1125,7 +1160,7 @@ class TelemetryCollector:
                 "spike_guarded": spike_guarded,
                 "cpu": collect_cpu(),
                 "memory": collect_memory(),
-                "battery": collect_battery(),
+                "battery": battery_data,
                 "disk": disk_data,
                 "network": net_data,
                 "processes": procs,
@@ -2435,30 +2470,26 @@ DASHBOARD_HTML = """<!doctype html>
         } else {
           el("pwr-card-title").textContent = "Battery & Power";
           var bPct = clampPct(batt.percent);
+          var stateLbl = String(batt.state_label || "Discharging");
           el("batt-pct").textContent = bPct.toFixed(0) + "%";
-          el("batt-source").textContent = (batt.power_source || "Battery") + " Power";
+          el("batt-source").textContent = (batt.power_source || "Battery") + " · " + String(batt.time_remaining_text || "--");
           el("bar-batt").style.width = bPct.toFixed(1) + "%";
-          if (batt.charge_hold_80) {
-            battBadge.textContent = "80% HOLD";
+          battBadge.textContent = stateLbl.toUpperCase();
+          if (batt.state === "hold_ac") {
             battBadge.classList.add("pill-amber");
-          } else if (batt.charging) {
-            battBadge.textContent = "CHARGING";
+          } else if (batt.charging || batt.plugged_in) {
             battBadge.classList.add("pill-ok");
-          } else if (batt.plugged_in) {
-            battBadge.textContent = "AC ATTACHED";
-            battBadge.classList.add("pill-ok");
-          } else {
-            battBadge.textContent = "DISCHARGING";
           }
           el("pwr-k1").textContent = "Health";
-          el("batt-health").textContent = batt.health_percent != null ? Number(batt.health_percent).toFixed(1) + "%" : "--";
+          var bHealth = batt.health_pct != null ? batt.health_pct : batt.health_percent;
+          el("batt-health").textContent = bHealth != null ? Number(bHealth).toFixed(1) + "%" : "--";
           el("pwr-k2").textContent = "Cycles";
           el("batt-cycles").textContent = batt.cycle_count != null ? String(batt.cycle_count) : "--";
           el("pwr-k3").textContent = "Battery Flow";
           el("batt-watts").textContent = batt.watts != null ? Number(batt.watts).toFixed(1) + "W" : "--";
           el("pwr-k4").textContent = "System / AC";
           var sysW = batt.system_watts != null ? Number(batt.system_watts).toFixed(1) + "W" : "--";
-          var adpW = batt.adapter_watts != null ? String(batt.adapter_watts) + "W AC" : (batt.power_source || "--");
+          var adpW = batt.adapter_watts ? String(batt.adapter_watts) + "W AC" : "0W AC";
           el("batt-sys-watts").textContent = sysW + " · " + adpW;
         }
 
@@ -2836,25 +2867,23 @@ class MacStatsApp(rumps.App):
         )
 
         batt = snap["battery"]
-        if not batt["present"]:
+        if not batt["has_battery"]:
             self._set_item_title(self.batt_item, "Power: AC (No Battery)")
         else:
             pct = f"{batt['percent']:.0f}%" if batt["percent"] is not None else "--%"
-            if batt["charge_hold_80"]:
-                state_lbl = "80% Hold"
-            elif batt["charging"]:
-                state_lbl = "Charging"
-            elif batt["plugged_in"]:
-                state_lbl = "AC Attached"
-            else:
-                state_lbl = "Battery"
+            state_lbl = batt.get("state_label") or ("Charging" if batt["charging"] else "Discharging")
             extra = []
-            if batt["health_percent"] is not None:
-                extra.append(f"Health {batt['health_percent']:.0f}%")
-            if batt["cycle_count"] is not None:
-                extra.append(f"{batt['cycle_count']} cycles")
+            health = batt.get("health_pct") if batt.get("health_pct") is not None else batt.get("health_percent")
+            if health is not None:
+                extra.append(f"Health {health:.0f}%")
+            if batt.get("cycle_count") is not None:
+                extra.append(f"{batt['cycle_count']} cyc")
+            if batt.get("watts") is not None:
+                extra.append(f"{batt['watts']:+.1f}W" if batt["watts"] != 0 else "0.0W")
+            if batt.get("time_remaining_text") and batt["time_remaining_text"] != "--":
+                extra.append(str(batt["time_remaining_text"]))
             suffix = f" · {' · '.join(extra)}" if extra else ""
-            self._set_item_title(self.batt_item, f"Battery: {pct} ({state_lbl}){suffix}")
+            self._set_item_title(self.batt_item, f"Battery: {pct} · {state_lbl}{suffix}")
 
         sensors = snap.get("sensors") or {}
         therm = sensors.get("thermal", "Nominal")
