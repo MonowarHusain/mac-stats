@@ -1,5 +1,7 @@
 # mac-stats
 
+`mac-stats` · developed by [iMono](https://imono.pro.bd)
+
 Single-file, privacy-first macOS system telemetry (`monitor.py`) pairing a notch-safe menu bar pill with a hardened localhost web dashboard (`127.0.0.1:4598`) and 365-day SQLite WAL peak history.
 
 **Live Interactive Showcase:** https://monowarhusain.github.io/mac-stats/
@@ -105,4 +107,4 @@ curl -s -X POST http://127.0.0.1:4598/api/refresh
 
 ## License
 
-[MIT](LICENSE) — Copyright (c) 2026 [Monowar Husain](https://github.com/MonowarHusain)
+[MIT](LICENSE) — Copyright (c) 2026 [Monowar Husain](https://github.com/MonowarHusain) · Developed by [iMono](https://imono.pro.bd)
