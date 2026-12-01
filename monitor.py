@@ -27,6 +27,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import psutil
 import rumps
 
+try:
+    from Foundation import NSRunLoop, NSRunLoopCommonModes  # type: ignore
+except Exception:
+    NSRunLoop = None  # type: ignore
+    NSRunLoopCommonModes = None  # type: ignore
+
 APP_NAME = "mac-stats"
 VERSION = "1.0.0"
 BIND_HOST = "127.0.0.1"
@@ -34,7 +40,8 @@ DEFAULT_PORT = 4598
 PORT_FALLBACK_MAX = 4610
 BIND_PORT = DEFAULT_PORT
 ALLOWED_HOSTS = {f"{BIND_HOST}:{BIND_PORT}", f"localhost:{BIND_PORT}"}
-FAST_INTERVAL_SEC = 2.0
+FAST_INTERVAL_SEC = 1.5
+UI_REFRESH_INTERVAL_SEC = 1.5
 MEDIUM_INTERVAL_SEC = 10.0
 SLOW_INTERVAL_SEC = 60.0
 SPIKE_GUARD_MAX_DT_SEC = 10.0
@@ -49,6 +56,10 @@ LAUNCH_AGENT_PLIST = Path.home() / "Library" / "LaunchAgents" / f"{LAUNCH_AGENT_
 DEFAULT_TIMEZONES = ["Asia/Dhaka", "America/New_York", "Europe/London", "UTC"]
 THERMAL_LABELS = {0: "Nominal", 1: "Fair", 2: "Serious", 3: "Critical"}
 THERMAL_RANK = {label: rank for rank, label in THERMAL_LABELS.items()}
+
+# Shared thread-safe telemetry snapshot read by both the 1.5s Cocoa UI timer and /api/stats.
+STATE_LOCK = threading.RLock()
+STATE: Dict[str, Any] = {}
 
 _VM_PAGE_SIZE_RE = re.compile(r"page size of (\d+) bytes")
 _VM_COMPRESSED_RE = re.compile(r"Pages occupied by compressor:\s+(\d+)")
@@ -923,7 +934,7 @@ class TelemetryCollector:
         self.medium_interval = medium_interval
         self.slow_interval = slow_interval
         self.history = history_store or HistoryStore()
-        self._lock = threading.Lock()
+        self._lock = STATE_LOCK
         self._collect_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._ready_event = threading.Event()
@@ -932,7 +943,7 @@ class TelemetryCollector:
         self._thread: Optional[threading.Thread] = None
         self._medium_thread: Optional[threading.Thread] = None
         self._slow_thread: Optional[threading.Thread] = None
-        self._snapshot: Dict[str, Any] = {}
+        self._snapshot: Dict[str, Any] = STATE
         self._config: Dict[str, Any] = load_config()
         self._medium_data: Dict[str, Any] = {
             "gpu": {
@@ -1047,10 +1058,10 @@ class TelemetryCollector:
             "sensors": collect_thermal_and_assertions(),
             "medium_updated_at": time.time(),
         }
-        with self._lock:
+        with STATE_LOCK:
             self._medium_data = medium_payload
-            if self._snapshot:
-                self._snapshot = {**self._snapshot, **medium_payload}
+            if STATE:
+                STATE.update(medium_payload)
         return medium_payload
 
     def collect_slow_once(self) -> Dict[str, Any]:
@@ -1065,11 +1076,11 @@ class TelemetryCollector:
             "clocks": clocks,
             "slow_updated_at": time.time(),
         }
-        with self._lock:
+        with STATE_LOCK:
             self._config = cfg
             self._slow_data = slow_payload
-            if self._snapshot:
-                self._snapshot = {**self._snapshot, **slow_payload}
+            if STATE:
+                STATE.update(slow_payload)
         return slow_payload
 
     def trigger_slow_refresh(self) -> None:
@@ -1078,11 +1089,11 @@ class TelemetryCollector:
         self._slow_refresh_event.set()
 
     def collect_once(self) -> Dict[str, Any]:
-        """Collect one complete fast telemetry snapshot and merge medium/slow caches."""
+        """Collect one complete fast telemetry snapshot and publish to shared STATE."""
         with self._collect_lock:
             procs = collect_top_processes(limit=5)
             disk_data, net_data, spike_guarded = self._compute_disk_and_net()
-            with self._lock:
+            with STATE_LOCK:
                 medium_copy = dict(self._medium_data)
                 slow_copy = dict(self._slow_data)
                 tzs = list(self._config.get("timezones") or DEFAULT_TIMEZONES)
@@ -1104,19 +1115,20 @@ class TelemetryCollector:
             }
             self.history.record_snapshot(snapshot)
             snapshot["history"] = self.history.get_history(HISTORY_RETENTION_DAYS)
-            with self._lock:
-                self._snapshot = snapshot
+            with STATE_LOCK:
+                STATE.clear()
+                STATE.update(snapshot)
             self._ready_event.set()
             return snapshot
 
     def get_config(self) -> Dict[str, Any]:
         """Return a shallow copy of the current runtime configuration."""
-        with self._lock:
+        with STATE_LOCK:
             return json.loads(json.dumps(self._config))
 
     def update_pill_config(self, key: str, enabled: bool) -> Dict[str, Any]:
         """Update a Menu Bar Pill toggle and persist config.json."""
-        with self._lock:
+        with STATE_LOCK:
             pill = dict(self._config.get("pill") or {})
             pill[key] = bool(enabled)
             self._config["pill"] = pill
@@ -1129,10 +1141,10 @@ class TelemetryCollector:
         return self._ready_event.wait(timeout=timeout)
 
     def get_snapshot(self) -> Dict[str, Any]:
-        """Return the latest collected telemetry snapshot."""
-        with self._lock:
-            if self._snapshot:
-                return dict(self._snapshot)
+        """Return the latest collected telemetry snapshot from shared STATE."""
+        with STATE_LOCK:
+            if STATE:
+                return dict(STATE)
         return self.collect_once()
 
     def _run_loop(self) -> None:
@@ -2587,7 +2599,10 @@ def bind_local_server(collector: TelemetryCollector, preferred_port: int = DEFAU
 
 
 class MacStatsApp(rumps.App):
-    """Notch-safe macOS menu bar widget powered by rumps."""
+    """Notch-safe macOS menu bar widget with NSRunLoopCommonModes live updates."""
+
+    MAX_BT_SLOTS = 6
+    MAX_CLOCK_SLOTS = 8
 
     def __init__(
         self,
@@ -2603,22 +2618,31 @@ class MacStatsApp(rumps.App):
 
         self.cpu_item = rumps.MenuItem("CPU: --%", callback=None)
         self.load_item = rumps.MenuItem("Load: -- · -- · --", callback=None)
+        self.gpu_item = rumps.MenuItem("GPU: --", callback=None)
         self.ram_item = rumps.MenuItem("RAM: --G / --G (--G avail)", callback=None)
         self.swap_item = rumps.MenuItem("Swap: --G / --G", callback=None)
+        self.disk_item = rumps.MenuItem("Disk /: -- / -- GB", callback=None)
+        self.net_item = rumps.MenuItem("Net: --", callback=None)
         self.batt_item = rumps.MenuItem("Battery: --", callback=None)
-        self.gpu_item = rumps.MenuItem("GPU: --", callback=None)
         self.therm_item = rumps.MenuItem("Thermal: --", callback=None)
 
         self.proc_header = rumps.MenuItem("Top Processes", callback=None)
         self.proc_items = [rumps.MenuItem("  --", callback=None) for _ in range(3)]
 
+        # Pre-allocate persistent Bluetooth & World Clock slots so menus update in-place.
         self.bt_menu = rumps.MenuItem("Bluetooth")
-        self.bt_menu.add(rumps.MenuItem("Scanning...", callback=None))
-        self._last_bt_lines: List[str] = []
+        self.bt_slots = [rumps.MenuItem("No connected devices" if i == 0 else "  --", callback=None) for i in range(self.MAX_BT_SLOTS)]
+        for idx, slot in enumerate(self.bt_slots):
+            self.bt_menu.add(slot)
+            if idx > 0:
+                self._set_item_hidden(slot, True)
 
         self.clock_menu = rumps.MenuItem("World Clock")
-        self.clock_menu.add(rumps.MenuItem("Loading...", callback=None))
-        self._last_clock_lines: List[str] = []
+        self.clock_slots = [rumps.MenuItem("Loading..." if i == 0 else "  --", callback=None) for i in range(self.MAX_CLOCK_SLOTS)]
+        for idx, slot in enumerate(self.clock_slots):
+            self.clock_menu.add(slot)
+            if idx > 0:
+                self._set_item_hidden(slot, True)
 
         cfg = self.collector.get_config()
         pill_cfg = cfg.get("pill") or {}
@@ -2644,10 +2668,12 @@ class MacStatsApp(rumps.App):
         self.menu = [
             self.cpu_item,
             self.load_item,
+            self.gpu_item,
             self.ram_item,
             self.swap_item,
+            self.disk_item,
+            self.net_item,
             self.batt_item,
-            self.gpu_item,
             self.therm_item,
             rumps.separator,
             self.proc_header,
@@ -2660,9 +2686,39 @@ class MacStatsApp(rumps.App):
             self.dashboard_item,
             self.quit_item,
         ]
-        self._timer = rumps.Timer(self._on_tick, FAST_INTERVAL_SEC)
+        self._timer = rumps.Timer(self._on_tick, UI_REFRESH_INTERVAL_SEC)
         self._timer.start()
+        self._attach_timer_common_modes()
         self._refresh_from_snapshot()
+
+    def _attach_timer_common_modes(self) -> None:
+        """Attach rumps NSTimer to NSRunLoopCommonModes so dropdown open stays live."""
+        if NSRunLoop is None or NSRunLoopCommonModes is None:
+            return
+        nstimer = getattr(self._timer, "_nstimer", None)
+        if nstimer is None:
+            return
+        try:
+            NSRunLoop.mainRunLoop().addTimer_forMode_(nstimer, NSRunLoopCommonModes)
+        except Exception:
+            try:
+                NSRunLoop.currentRunLoop().addTimer_forMode_(nstimer, NSRunLoopCommonModes)
+            except Exception:
+                pass
+
+    @staticmethod
+    def _set_item_title(item: rumps.MenuItem, text: str) -> None:
+        if item.title != text:
+            item.title = text
+
+    @staticmethod
+    def _set_item_hidden(item: rumps.MenuItem, hidden: bool) -> None:
+        ns_item = getattr(item, "_menuitem", None)
+        if ns_item is not None:
+            try:
+                ns_item.setHidden_(bool(hidden))
+            except Exception:
+                pass
 
     def _make_pill_toggle(self, key: str) -> Any:
         def _toggle(sender: rumps.MenuItem) -> None:
@@ -2693,38 +2749,68 @@ class MacStatsApp(rumps.App):
             return "◈"
         return "◈ " + " · ".join(parts)
 
-    def _update_submenu(self, menu_item: rumps.MenuItem, lines: List[str], cache_attr: str) -> None:
-        prev = getattr(self, cache_attr)
-        if lines == prev:
-            return
-        if getattr(menu_item, "_menu", None) is not None:
-            menu_item.clear()
-        for line in lines:
-            menu_item.add(rumps.MenuItem(line, callback=None))
-        setattr(self, cache_attr, list(lines))
+    def _update_slot_list(self, slots: List[rumps.MenuItem], lines: List[str], empty_label: str) -> None:
+        effective = lines if lines else [empty_label]
+        for idx, slot in enumerate(slots):
+            if idx < len(effective):
+                self._set_item_title(slot, effective[idx])
+                self._set_item_hidden(slot, False)
+            else:
+                self._set_item_hidden(slot, True)
 
     def _refresh_from_snapshot(self) -> None:
-        snap = self.collector.get_snapshot()
-        self.title = self._format_ticker(snap)
+        with STATE_LOCK:
+            snap = dict(STATE) if STATE else None
+        if not snap:
+            snap = self.collector.get_snapshot()
+
+        ticker = self._format_ticker(snap)
+        if self.title != ticker:
+            self.title = ticker
 
         cpu = snap["cpu"]
-        self.cpu_item.title = (
-            f"CPU: {cpu['total_percent']:.1f}% "
-            f"(User {cpu['user_percent']:.1f}% · Sys {cpu['system_percent']:.1f}%)"
+        self._set_item_title(
+            self.cpu_item,
+            f"CPU: {cpu['total_percent']:.1f}% (User {cpu['user_percent']:.1f}% · Sys {cpu['system_percent']:.1f}%)",
         )
         load_str = " · ".join(f"{val:.2f}" for val in cpu["load_avg"])
-        self.load_item.title = f"Load: {load_str}"
+        self._set_item_title(self.load_item, f"Load: {load_str}")
+
+        gpu = snap.get("gpu") or {}
+        if gpu.get("available") and gpu.get("device_percent") is not None:
+            gpu_mem = f" · {gpu['memory_used_mb']:.0f}M" if gpu.get("memory_used_mb") is not None else ""
+            self._set_item_title(self.gpu_item, f"GPU: {gpu['device_percent']:.0f}%{gpu_mem}")
+        else:
+            self._set_item_title(self.gpu_item, "GPU: N/A")
 
         mem = snap["memory"]
-        self.ram_item.title = (
-            f"RAM: {_fmt_gb(mem['used'])} / {_fmt_gb(mem['total'])} "
-            f"({_fmt_gb(mem['available'])} avail)"
+        self._set_item_title(
+            self.ram_item,
+            f"RAM: {_fmt_gb(mem['used'])} / {_fmt_gb(mem['total'])} ({_fmt_gb(mem['available'])} avail)",
         )
-        self.swap_item.title = f"Swap: {_fmt_gb(mem['swap_used'])} / {_fmt_gb(mem['swap_total'])}"
+        self._set_item_title(
+            self.swap_item,
+            f"Swap: {_fmt_gb(mem['swap_used'])} / {_fmt_gb(mem['swap_total'])}",
+        )
+
+        disk = snap.get("disk") or {}
+        self._set_item_title(
+            self.disk_item,
+            f"Disk /: {disk.get('used_gb', 0.0):.1f} / {disk.get('total_gb', 0.0):.1f} GB "
+            f"(R {disk.get('read_mb_s', 0.0):.1f} · W {disk.get('write_mb_s', 0.0):.1f} MB/s)",
+        )
+
+        net = snap.get("network") or {}
+        vpn_txt = " · VPN" if net.get("vpn_active") else ""
+        self._set_item_title(
+            self.net_item,
+            f"Net: ↓ {net.get('rx_kb_s', 0.0):.1f} · ↑ {net.get('tx_kb_s', 0.0):.1f} KB/s "
+            f"({net.get('lan_ip', 'Offline')}{vpn_txt})",
+        )
 
         batt = snap["battery"]
         if not batt["present"]:
-            self.batt_item.title = "Power: AC (No Battery)"
+            self._set_item_title(self.batt_item, "Power: AC (No Battery)")
         else:
             pct = f"{batt['percent']:.0f}%" if batt["percent"] is not None else "--%"
             if batt["charge_hold_80"]:
@@ -2741,47 +2827,37 @@ class MacStatsApp(rumps.App):
             if batt["cycle_count"] is not None:
                 extra.append(f"{batt['cycle_count']} cycles")
             suffix = f" · {' · '.join(extra)}" if extra else ""
-            self.batt_item.title = f"Battery: {pct} ({state_lbl}){suffix}"
-
-        gpu = snap.get("gpu") or {}
-        if gpu.get("available") and gpu.get("device_percent") is not None:
-            gpu_mem = f" · {gpu['memory_used_mb']:.0f}M" if gpu.get("memory_used_mb") is not None else ""
-            self.gpu_item.title = f"GPU: {gpu['device_percent']:.0f}%{gpu_mem}"
-        else:
-            self.gpu_item.title = "GPU: N/A"
+            self._set_item_title(self.batt_item, f"Battery: {pct} ({state_lbl}){suffix}")
 
         sensors = snap.get("sensors") or {}
         therm = sensors.get("thermal", "Nominal")
         caff = " · Caffeinate ON" if sensors.get("caffeinate_active") else ""
-        self.therm_item.title = f"Thermal: {therm}{caff}"
+        self._set_item_title(self.therm_item, f"Thermal: {therm}{caff}")
 
         top3 = snap["processes"]["by_cpu"][:3]
         for idx, item in enumerate(self.proc_items):
             if idx < len(top3):
                 proc = top3[idx]
                 name = proc["name"][:28]
-                item.title = f"  {name} — {proc['cpu_percent']:.1f}% · {_fmt_mem_compact(proc['rss'])}"
+                self._set_item_title(item, f"  {name} — {proc['cpu_percent']:.1f}% · {_fmt_mem_compact(proc['rss'])}")
             else:
-                item.title = "  --"
+                self._set_item_title(item, "  --")
 
         bt_devices = snap.get("bluetooth") or []
-        if bt_devices:
-            bt_lines = []
-            for dev in bt_devices:
-                pct_str = f"{dev['battery_percent']}%" if dev.get("battery_percent") is not None else "--%"
-                details = dev.get("details") or {}
-                if details:
-                    sub = " ".join(f"{k[0].upper()}:{v}%" for k, v in details.items())
-                    bt_lines.append(f"{dev['name']}: {pct_str} ({sub})")
-                else:
-                    bt_lines.append(f"{dev['name']}: {pct_str}")
-        else:
-            bt_lines = ["No connected devices"]
-        self._update_submenu(self.bt_menu, bt_lines, "_last_bt_lines")
+        bt_lines: List[str] = []
+        for dev in bt_devices[: self.MAX_BT_SLOTS]:
+            pct_str = f"{dev['battery_percent']}%" if dev.get("battery_percent") is not None else "--%"
+            details = dev.get("details") or {}
+            if details:
+                sub = " ".join(f"{k[0].upper()}:{v}%" for k, v in details.items())
+                bt_lines.append(f"{dev['name']}: {pct_str} ({sub})")
+            else:
+                bt_lines.append(f"{dev['name']}: {pct_str}")
+        self._update_slot_list(self.bt_slots, bt_lines, "No connected devices")
 
         clocks = snap.get("clocks") or []
-        clock_lines = [f"{c['label']}: {c['time_24']} ({c['abbr']})" for c in clocks] or ["No timezones"]
-        self._update_submenu(self.clock_menu, clock_lines, "_last_clock_lines")
+        clock_lines = [f"{c['label']}: {c['time_24']} ({c['abbr']})" for c in clocks[: self.MAX_CLOCK_SLOTS]]
+        self._update_slot_list(self.clock_slots, clock_lines, "No timezones")
 
     def _on_tick(self, _sender: Any) -> None:
         self._refresh_from_snapshot()
