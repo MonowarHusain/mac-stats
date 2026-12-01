@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import gc
+import heapq
 import json
 import os
 import plistlib
@@ -17,6 +19,7 @@ import sys
 import threading
 import time
 import webbrowser
+from contextlib import nullcontext
 from datetime import datetime, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,6 +29,11 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psutil
 import rumps
+
+try:
+    import objc  # type: ignore
+except Exception:
+    objc = None  # type: ignore
 
 try:
     from Foundation import NSRunLoop, NSRunLoopCommonModes  # type: ignore
@@ -42,6 +50,7 @@ BIND_PORT = DEFAULT_PORT
 ALLOWED_HOSTS = {f"{BIND_HOST}:{BIND_PORT}", f"localhost:{BIND_PORT}"}
 FAST_INTERVAL_SEC = 1.5
 UI_REFRESH_INTERVAL_SEC = 1.5
+PROCESS_INTERVAL_SEC = 5.0
 MEDIUM_INTERVAL_SEC = 10.0
 SLOW_INTERVAL_SEC = 60.0
 SPIKE_GUARD_MAX_DT_SEC = 10.0
@@ -316,8 +325,8 @@ def collect_top_processes(limit: int = 5) -> Dict[str, List[Dict[str, Any]]]:
         except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
             continue
 
-    by_cpu = sorted(entries, key=lambda p: (p["cpu_percent"], p["rss"]), reverse=True)[:limit]
-    by_ram = sorted(entries, key=lambda p: (p["rss"], p["cpu_percent"]), reverse=True)[:limit]
+    by_cpu = heapq.nlargest(limit, entries, key=lambda p: (p["cpu_percent"], p["rss"]))
+    by_ram = heapq.nlargest(limit, entries, key=lambda p: (p["rss"], p["cpu_percent"]))
     return {"by_cpu": by_cpu, "by_ram": by_ram}
 
 
@@ -679,6 +688,9 @@ def collect_bluetooth_devices() -> List[Dict[str, Any]]:
                         }
         except Exception:
             pass
+        finally:
+            del raw_sp
+            gc.collect()
 
     raw_io = _run_cmd(["ioreg", "-ar", "-k", "BatteryPercent"], timeout=2.0)
     if raw_io and raw_io.strip():
@@ -975,6 +987,8 @@ class TelemetryCollector:
         self._last_disk_rw: Optional[Tuple[int, int]] = None
         self._last_net_io: Optional[Tuple[int, int]] = None
         self._net_session_base: Optional[Tuple[int, int]] = None
+        self._last_proc_mono: Optional[float] = None
+        self._cached_procs: Dict[str, List[Dict[str, Any]]] = {"by_cpu": [], "by_ram": []}
 
     def _prime_counters(self) -> None:
         """Prime psutil interval-less CPU counters and I/O baselines on worker thread."""
@@ -1091,7 +1105,14 @@ class TelemetryCollector:
     def collect_once(self) -> Dict[str, Any]:
         """Collect one complete fast telemetry snapshot and publish to shared STATE."""
         with self._collect_lock:
-            procs = collect_top_processes(limit=5)
+            now_mono = time.monotonic()
+            if self._last_proc_mono is None or (now_mono - self._last_proc_mono) >= PROCESS_INTERVAL_SEC:
+                self._cached_procs = collect_top_processes(limit=5)
+                self._last_proc_mono = now_mono
+            procs = {
+                "by_cpu": list(self._cached_procs.get("by_cpu") or []),
+                "by_ram": list(self._cached_procs.get("by_ram") or []),
+            }
             disk_data, net_data, spike_guarded = self._compute_disk_and_net()
             with STATE_LOCK:
                 medium_copy = dict(self._medium_data)
@@ -2598,6 +2619,13 @@ def bind_local_server(collector: TelemetryCollector, preferred_port: int = DEFAU
     raise OSError(f"No available port in {preferred_port}..{end_port}: {last_err}")
 
 
+def _autorelease_pool() -> Any:
+    """Return objc.autorelease_pool() context manager when PyObjC is available."""
+    if objc is not None and hasattr(objc, "autorelease_pool"):
+        return objc.autorelease_pool()
+    return nullcontext()
+
+
 class MacStatsApp(rumps.App):
     """Notch-safe macOS menu bar widget with NSRunLoopCommonModes live updates."""
 
@@ -2689,7 +2717,8 @@ class MacStatsApp(rumps.App):
         self._timer = rumps.Timer(self._on_tick, UI_REFRESH_INTERVAL_SEC)
         self._timer.start()
         self._attach_timer_common_modes()
-        self._refresh_from_snapshot()
+        with _autorelease_pool():
+            self._refresh_from_snapshot()
 
     def _attach_timer_common_modes(self) -> None:
         """Attach rumps NSTimer to NSRunLoopCommonModes so dropdown open stays live."""
@@ -2860,7 +2889,8 @@ class MacStatsApp(rumps.App):
         self._update_slot_list(self.clock_slots, clock_lines, "No timezones")
 
     def _on_tick(self, _sender: Any) -> None:
-        self._refresh_from_snapshot()
+        with _autorelease_pool():
+            self._refresh_from_snapshot()
 
     def _open_dashboard(self, _sender: Any) -> None:
         webbrowser.open(f"http://{BIND_HOST}:{self.port}")
