@@ -235,24 +235,40 @@ def collect_battery() -> Dict[str, Any]:
             "present": False,
             "has_battery": False,
             "percent": None,
+            "source": "AC Power",
             "power_source": "AC",
             "plugged_in": True,
             "charging": False,
             "charge_hold_80": False,
+            "status": "AC Only",
+            "state": "ac_only",
+            "state_label": "AC Only",
             "cycle_count": None,
+            "max_capacity_mah": None,
+            "design_capacity_mah": None,
             "health_pct": None,
             "health_percent": None,
+            "power_w": 0.0,
             "watts": 0.0,
+            "current_ma": 0,
             "amperage_ma": 0,
             "voltage_mv": 0,
             "voltage_v": 0.0,
+            "temp_c": None,
+            "temp_f": None,
             "temperature_c": None,
             "system_watts": None,
             "adapter_watts": 0,
+            "adapter": {
+                "is_charging": False,
+                "watts_max": 0,
+                "voltage_v": 0.0,
+                "current_ma": 0,
+                "power_w": 0.0,
+            },
             "time_remaining_min": None,
+            "time_remaining": "--",
             "time_remaining_text": "--",
-            "state": "ac_only",
-            "state_label": "AC Only",
         }
 
     plugged_in = bool(ioreg.get("ExternalConnected")) if ioreg is not None and "ExternalConnected" in ioreg else bool(ps_batt and ps_batt.power_plugged)
@@ -273,29 +289,44 @@ def collect_battery() -> Dict[str, Any]:
 
     if is_charging:
         state = "charging"
+        status = "Charging"
         state_label = "Charging"
         charge_hold_80 = False
     elif plugged_in and percent is not None and percent < 100.0:
         state = "hold_ac"
+        status = "On hold"
         state_label = "On Hold (AC)"
         charge_hold_80 = 78.0 <= percent <= 82.0
     elif plugged_in and percent is not None and percent >= 100.0:
         state = "charged"
+        status = "Charged"
         state_label = "Charged (AC)"
         charge_hold_80 = False
     else:
         state = "discharging"
+        status = "Discharging"
         state_label = "Discharging"
         charge_hold_80 = False
 
     cycle_count: Optional[int] = None
+    max_capacity_mah: Optional[int] = None
+    design_capacity_mah: Optional[int] = None
     health_pct: Optional[float] = None
-    watts: float = 0.0
-    amperage_ma: int = 0
+    power_w: float = 0.0
+    current_ma: int = 0
     voltage_mv: int = 0
-    temperature_c: Optional[float] = None
+    voltage_v: float = 0.0
+    temp_c: Optional[float] = None
+    temp_f: Optional[float] = None
     system_watts: Optional[float] = None
     adapter_watts: int = 0
+    adapter_info: Dict[str, Any] = {
+        "is_charging": is_charging,
+        "watts_max": 0,
+        "voltage_v": 0.0,
+        "current_ma": 0,
+        "power_w": 0.0,
+    }
     time_remaining_min: Optional[int] = None
 
     if ioreg is not None:
@@ -304,41 +335,67 @@ def collect_battery() -> Dict[str, Any]:
 
         batt_data = ioreg.get("BatteryData") or {}
         design_cap = ioreg.get("DesignCapacity") or batt_data.get("DesignCapacity")
-        nominal_cap = (
-            ioreg.get("NominalChargeCapacity")
+        raw_max_cap = (
+            ioreg.get("AppleRawMaxCapacity")
+            or ioreg.get("NominalChargeCapacity")
             or batt_data.get("NominalChargeCapacity")
-            or ioreg.get("AppleRawMaxCapacity")
             or batt_data.get("FullChargeCapacity")
         )
-        if design_cap and nominal_cap and float(design_cap) > 0:
-            health_pct = round(min(100.0, (float(nominal_cap) / float(design_cap)) * 100.0), 1)
+        if design_cap is not None:
+            design_capacity_mah = int(design_cap)
+        if raw_max_cap is not None:
+            max_capacity_mah = int(raw_max_cap)
+
+        if design_capacity_mah and max_capacity_mah and design_capacity_mah > 0:
+            health_pct = round(min(100.0, (max_capacity_mah / float(design_capacity_mah)) * 100.0), 1)
         elif ioreg.get("MaxCapacity") is not None and float(ioreg["MaxCapacity"]) <= 100.0:
             health_pct = round(float(ioreg["MaxCapacity"]), 1)
 
         raw_voltage = ioreg.get("Voltage")
         voltage_mv = int(raw_voltage) if raw_voltage is not None else 0
+        voltage_v = round(voltage_mv / 1000.0, 2) if voltage_mv > 0 else 0.0
         amp_raw = ioreg.get("InstantAmperage")
         if amp_raw is None:
             amp_raw = ioreg.get("Amperage")
         if amp_raw is not None:
-            amperage_ma = int(_to_signed_64(int(amp_raw)) or 0)
+            current_ma = int(_to_signed_64(int(amp_raw)) or 0)
 
-        if voltage_mv > 0 and amperage_ma != 0:
-            watts = round((voltage_mv / 1000.0) * (amperage_ma / 1000.0), 1)
+        if voltage_mv > 0 and current_ma != 0:
+            power_w = round((voltage_mv / 1000.0) * (current_ma / 1000.0), 2)
 
         temp_raw = ioreg.get("Temperature")
         if temp_raw is None:
             temp_raw = batt_data.get("Temperature")
         if isinstance(temp_raw, (int, float)) and temp_raw > 0:
-            temperature_c = round(float(temp_raw) / 100.0, 1)
+            temp_c = round(float(temp_raw) / 100.0, 1)
+            temp_f = round((temp_c * 9.0 / 5.0) + 32.0, 1)
 
         telemetry = ioreg.get("PowerTelemetryData") or {}
         if telemetry.get("SystemLoad") is not None:
             system_watts = round(abs(float(telemetry["SystemLoad"])) / 1000.0, 1)
 
         adapter = ioreg.get("AdapterDetails") or {}
-        if plugged_in and adapter.get("Watts") is not None:
-            adapter_watts = int(adapter["Watts"])
+        if plugged_in:
+            watts_max = int(adapter.get("Watts") or 0)
+            adapter_watts = watts_max
+            adp_v_mv = telemetry.get("SystemVoltageIn") or adapter.get("AdapterVoltage") or 0
+            adp_v = round(float(adp_v_mv) / 1000.0, 2) if adp_v_mv else 0.0
+            adp_ma = int(
+                telemetry.get("SystemCurrentIn")
+                if telemetry.get("SystemCurrentIn") is not None
+                else (adapter.get("Current") or 0)
+            )
+            if telemetry.get("SystemPowerIn") is not None:
+                adp_w = round(float(telemetry["SystemPowerIn"]) / 1000.0, 2)
+            else:
+                adp_w = round(adp_v * (adp_ma / 1000.0), 2)
+            adapter_info = {
+                "is_charging": is_charging,
+                "watts_max": watts_max,
+                "voltage_v": adp_v,
+                "current_ma": adp_ma,
+                "power_w": adp_w,
+            }
 
         raw_tte = ioreg.get("AvgTimeToEmpty")
         if raw_tte is None:
@@ -366,24 +423,34 @@ def collect_battery() -> Dict[str, Any]:
         "present": True,
         "has_battery": True,
         "percent": percent,
+        "source": "AC Power" if plugged_in else "Battery",
         "power_source": "AC" if plugged_in else "Battery",
         "plugged_in": plugged_in,
         "charging": is_charging,
         "charge_hold_80": charge_hold_80,
-        "cycle_count": cycle_count,
-        "health_pct": health_pct,
-        "health_percent": health_pct,
-        "watts": watts,
-        "amperage_ma": amperage_ma,
-        "voltage_mv": voltage_mv,
-        "voltage_v": round(voltage_mv / 1000.0, 2) if voltage_mv > 0 else 0.0,
-        "temperature_c": temperature_c,
-        "system_watts": system_watts,
-        "adapter_watts": adapter_watts,
-        "time_remaining_min": time_remaining_min,
-        "time_remaining_text": time_remaining_text,
+        "status": status,
         "state": state,
         "state_label": state_label,
+        "cycle_count": cycle_count,
+        "max_capacity_mah": max_capacity_mah,
+        "design_capacity_mah": design_capacity_mah,
+        "health_pct": health_pct,
+        "health_percent": health_pct,
+        "power_w": power_w,
+        "watts": round(power_w, 1),
+        "current_ma": current_ma,
+        "amperage_ma": current_ma,
+        "voltage_mv": voltage_mv,
+        "voltage_v": voltage_v,
+        "temp_c": temp_c,
+        "temp_f": temp_f,
+        "temperature_c": temp_c,
+        "system_watts": system_watts,
+        "adapter_watts": adapter_watts,
+        "adapter": adapter_info,
+        "time_remaining_min": time_remaining_min,
+        "time_remaining": time_remaining_text,
+        "time_remaining_text": time_remaining_text,
     }
 
 
