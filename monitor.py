@@ -3361,6 +3361,34 @@ class MacStatsApp(rumps.App):
         self.disk_item = rumps.MenuItem("Disk /: -- / -- GB", callback=None)
         self.net_item = rumps.MenuItem("Net: --", callback=None)
         self.batt_item = rumps.MenuItem("Battery: --", callback=None)
+        self.batt_sub_hist = rumps.MenuItem("History: ▁▁▁▁▁▁▁▁ --%", callback=None)
+        self.batt_sub_source = rumps.MenuItem("Source: -- · Time: --", callback=None)
+        self.batt_sub_cap = rumps.MenuItem("Capacity: -- / -- mAh (--%)", callback=None)
+        self.batt_sub_power = rumps.MenuItem("Power: 0.00 W | Current: 0 mA | Voltage: 0.00 V", callback=None)
+        self.batt_sub_health = rumps.MenuItem("Cycles: -- | Temp: --", callback=None)
+        self.batt_sub_adp_hdr = rumps.MenuItem("Power Adapter", callback=None)
+        self.batt_sub_adp_1 = rumps.MenuItem("  Charging: -- · Power: -- / -- W", callback=None)
+        self.batt_sub_adp_2 = rumps.MenuItem("  Current: -- mA · Voltage: -- V", callback=None)
+        self.batt_sub_procs_hdr = rumps.MenuItem("Top CPU Processes", callback=None)
+        self.batt_sub_procs = [rumps.MenuItem("  --", callback=None) for _ in range(self.MAX_PROC_SLOTS)]
+        self.batt_sub_chart = rumps.MenuItem("Open Battery Charts ↗", callback=self._make_open_section("battery"))
+        for sub_item in (
+            self.batt_sub_hist,
+            self.batt_sub_source,
+            self.batt_sub_cap,
+            self.batt_sub_power,
+            self.batt_sub_health,
+            rumps.separator,
+            self.batt_sub_adp_hdr,
+            self.batt_sub_adp_1,
+            self.batt_sub_adp_2,
+            rumps.separator,
+            self.batt_sub_procs_hdr,
+            *self.batt_sub_procs,
+            rumps.separator,
+            self.batt_sub_chart,
+        ):
+            self.batt_item.add(sub_item)
         self.therm_item = rumps.MenuItem("Thermal: --", callback=None)
 
         self.proc_header = rumps.MenuItem("Top Processes", callback=None)
@@ -3504,6 +3532,12 @@ class MacStatsApp(rumps.App):
                 ns_item.setHidden_(bool(hidden))
             except Exception:
                 pass
+
+    def _make_open_section(self, anchor: str) -> Any:
+        def _open(_sender: Any) -> None:
+            webbrowser.open(f"http://{BIND_HOST}:{self.port}/#{anchor}")
+
+        return _open
 
     def _make_pill_toggle(self, key: str) -> Any:
         def _toggle(sender: rumps.MenuItem) -> None:
@@ -3666,21 +3700,66 @@ class MacStatsApp(rumps.App):
         )
 
         batt = snap["battery"]
+        rh = snap.get("roll_history") or {}
         if not batt["has_battery"]:
             self._set_item_title(self.batt_item, "Power: AC (No Battery)")
+            self._set_item_title(self.batt_sub_hist, "Desktop · AC Only")
+            self._set_item_title(self.batt_sub_source, "Source: AC Power · Status: AC Only")
+            self._set_item_title(self.batt_sub_cap, "Capacity: N/A")
+            self._set_item_title(self.batt_sub_power, "Power: N/A | Current: N/A | Voltage: N/A")
+            self._set_item_title(self.batt_sub_health, "Cycles: N/A | Temp: N/A")
+            self._set_item_title(self.batt_sub_adp_1, "  Charging: No · Power: N/A")
+            self._set_item_title(self.batt_sub_adp_2, "  Current: N/A · Voltage: N/A")
         else:
             pct = f"{batt['percent']:.0f}%" if batt["percent"] is not None else "--%"
-            state_lbl = batt.get("state_label") or ("Charging" if batt["charging"] else "Discharging")
-            extra = []
-            if batt.get("watts") is not None:
-                extra.append(f"{batt['watts']:+.1f}W" if batt["watts"] != 0 else "0.0W")
-            if batt.get("temperature_c") is not None:
-                extra.append(f"{batt['temperature_c']:.1f}°C")
+            state_lbl = batt.get("status") or batt.get("state_label") or "Discharging"
+            pw = float(batt.get("power_w") if batt.get("power_w") is not None else (batt.get("watts") or 0.0))
+            pw_str = _fmt_signed_watts(pw, 2)
             health = batt.get("health_pct") if batt.get("health_pct") is not None else batt.get("health_percent")
-            if health is not None:
-                extra.append(f"{health:.0f}% ({batt.get('cycle_count', '--')}c)")
-            suffix = f" · {' · '.join(extra)}" if extra else ""
-            self._set_item_title(self.batt_item, f"Battery: {pct} · {state_lbl}{suffix}")
+            self._set_item_title(self.batt_item, f"Battery: {pct} ({_fmt_signed_watts(pw, 1)}) · {state_lbl}")
+
+            b_hist = sparkline(rh.get("battery_pct") or [float(batt.get("percent") or 0.0)], 0.0, 100.0)
+            self._set_item_title(self.batt_sub_hist, f"{b_hist}  {pct} ({state_lbl})")
+            self._set_item_title(
+                self.batt_sub_source,
+                f"Source: {batt.get('source', 'Battery')} · Time: {batt.get('time_remaining', '--')}",
+            )
+            max_mah = batt.get("max_capacity_mah")
+            des_mah = batt.get("design_capacity_mah")
+            h_txt = f"{health:.1f}%" if health is not None else "--%"
+            self._set_item_title(
+                self.batt_sub_cap,
+                f"Capacity: {max_mah if max_mah is not None else '--'} / {des_mah if des_mah is not None else '--'} mAh ({h_txt})",
+            )
+            self._set_item_title(
+                self.batt_sub_power,
+                f"Power: {pw_str} | Current: {batt.get('current_ma', 0)} mA | Voltage: {batt.get('voltage_v', 0.0):.2f} V",
+            )
+            tc = batt.get("temp_c")
+            tf = batt.get("temp_f")
+            temp_txt = f"{tc:.1f}°C / {tf:.1f}°F" if tc is not None and tf is not None else "N/A"
+            self._set_item_title(
+                self.batt_sub_health,
+                f"Cycles: {batt.get('cycle_count', '--')} | Temp: {temp_txt}",
+            )
+            adp = batt.get("adapter") or {}
+            self._set_item_title(
+                self.batt_sub_adp_1,
+                f"  Charging: {'Yes' if adp.get('is_charging') else 'No'} · "
+                f"Power: {adp.get('power_w', 0.0):.2f} / {adp.get('watts_max', 0)} W",
+            )
+            self._set_item_title(
+                self.batt_sub_adp_2,
+                f"  Current: {adp.get('current_ma', 0)} mA · Voltage: {adp.get('voltage_v', 0.0):.2f} V",
+            )
+
+        top5_cpu = snap["processes"]["by_cpu"][: self.MAX_PROC_SLOTS]
+        for idx, sub_p in enumerate(self.batt_sub_procs):
+            if idx < len(top5_cpu):
+                proc = top5_cpu[idx]
+                self._set_item_title(sub_p, f"  {proc['name'][:26]} — {proc['cpu_percent']:.1f}%")
+            else:
+                self._set_item_title(sub_p, "  --")
 
         sensors = snap.get("sensors") or {}
         therm = sensors.get("thermal", "Nominal")
