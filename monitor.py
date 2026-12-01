@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import fcntl
 import json
 import os
@@ -10,12 +11,13 @@ import plistlib
 import re
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
 import time
 import webbrowser
-from datetime import datetime
+from datetime import datetime, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -28,7 +30,9 @@ import rumps
 APP_NAME = "mac-stats"
 VERSION = "1.0.0"
 BIND_HOST = "127.0.0.1"
-BIND_PORT = 4598
+DEFAULT_PORT = 4598
+PORT_FALLBACK_MAX = 4610
+BIND_PORT = DEFAULT_PORT
 ALLOWED_HOSTS = {f"{BIND_HOST}:{BIND_PORT}", f"localhost:{BIND_PORT}"}
 FAST_INTERVAL_SEC = 2.0
 MEDIUM_INTERVAL_SEC = 10.0
@@ -38,8 +42,13 @@ MIN_DT_SEC = 0.5
 LOCK_DIR = Path.home() / ".mac-stats"
 LOCK_FILE = LOCK_DIR / "app.lock"
 CONFIG_FILE = LOCK_DIR / "config.json"
+HISTORY_DB = LOCK_DIR / "history.db"
+HISTORY_RETENTION_DAYS = 365
+LAUNCH_AGENT_LABEL = "com.imono.mac-stats"
+LAUNCH_AGENT_PLIST = Path.home() / "Library" / "LaunchAgents" / f"{LAUNCH_AGENT_LABEL}.plist"
 DEFAULT_TIMEZONES = ["Asia/Dhaka", "America/New_York", "Europe/London", "UTC"]
 THERMAL_LABELS = {0: "Nominal", 1: "Fair", 2: "Serious", 3: "Critical"}
+THERMAL_RANK = {label: rank for rank, label in THERMAL_LABELS.items()}
 
 _VM_PAGE_SIZE_RE = re.compile(r"page size of (\d+) bytes")
 _VM_COMPRESSED_RE = re.compile(r"Pages occupied by compressor:\s+(\d+)")
@@ -770,6 +779,136 @@ class SingleInstanceGuard:
             self._fd = None
 
 
+class HistoryStore:
+    """365-day SQLite WAL store tracking daily telemetry peaks."""
+
+    def __init__(self, db_path: Path = HISTORY_DB, retention_days: int = HISTORY_RETENTION_DAYS) -> None:
+        self.db_path = db_path
+        self.retention_days = retention_days
+        self._lock = threading.Lock()
+        self._last_write_mono: float = 0.0
+        self._cached_history: List[Dict[str, Any]] = []
+        self._init_db()
+
+    def _connect(self) -> sqlite3.Connection:
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(self.db_path), timeout=5.0, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        return conn
+
+    def _init_db(self) -> None:
+        with self._lock:
+            try:
+                conn = self._connect()
+                try:
+                    conn.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS daily_peaks (
+                            date TEXT PRIMARY KEY,
+                            peak_cpu REAL NOT NULL DEFAULT 0.0,
+                            peak_gpu REAL NOT NULL DEFAULT 0.0,
+                            peak_ram_pct REAL NOT NULL DEFAULT 0.0,
+                            peak_swap_mb REAL NOT NULL DEFAULT 0.0,
+                            battery_cycles INTEGER,
+                            max_thermal TEXT NOT NULL DEFAULT 'Nominal',
+                            updated_at TEXT NOT NULL
+                        )
+                        """
+                    )
+                    conn.commit()
+                    self._cached_history = self._query_locked(conn)
+                finally:
+                    conn.close()
+            except sqlite3.Error:
+                self._cached_history = []
+
+    def _query_locked(self, conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+        cutoff = (datetime.now().date() - timedelta(days=self.retention_days - 1)).isoformat()
+        rows = conn.execute(
+            """
+            SELECT date, peak_cpu, peak_gpu, peak_ram_pct, peak_swap_mb, battery_cycles, max_thermal, updated_at
+            FROM daily_peaks
+            WHERE date >= ?
+            ORDER BY date ASC
+            """,
+            (cutoff,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def record_snapshot(self, snapshot: Dict[str, Any], force: bool = False) -> None:
+        """Upsert today's daily peak metrics and prune records older than 365 days."""
+        now_mono = time.monotonic()
+        if not force and self._last_write_mono and (now_mono - self._last_write_mono) < 6.0:
+            return
+
+        today = datetime.now().strftime("%Y-%m-%d")
+        now_iso = datetime.now().isoformat(timespec="seconds")
+        cpu_pct = float((snapshot.get("cpu") or {}).get("total_percent") or 0.0)
+        gpu_val = (snapshot.get("gpu") or {}).get("device_percent")
+        gpu_pct = float(gpu_val) if gpu_val is not None else 0.0
+        mem = snapshot.get("memory") or {}
+        ram_pct = float(mem.get("used_percent") or 0.0)
+        swap_mb = round(float(mem.get("swap_used") or 0.0) / (1024 ** 2), 1)
+        cycles = (snapshot.get("battery") or {}).get("cycle_count")
+        thermal = str((snapshot.get("sensors") or {}).get("thermal") or "Nominal")
+        if thermal not in THERMAL_RANK:
+            thermal = "Nominal"
+
+        with self._lock:
+            try:
+                conn = self._connect()
+                try:
+                    existing = conn.execute(
+                        "SELECT peak_cpu, peak_gpu, peak_ram_pct, peak_swap_mb, battery_cycles, max_thermal FROM daily_peaks WHERE date = ?",
+                        (today,),
+                    ).fetchone()
+                    if existing:
+                        new_cpu = max(float(existing["peak_cpu"]), cpu_pct)
+                        new_gpu = max(float(existing["peak_gpu"]), gpu_pct)
+                        new_ram = max(float(existing["peak_ram_pct"]), ram_pct)
+                        new_swap = max(float(existing["peak_swap_mb"]), swap_mb)
+                        new_cycles = cycles if cycles is not None else existing["battery_cycles"]
+                        old_therm = str(existing["max_thermal"] or "Nominal")
+                        new_therm = thermal if THERMAL_RANK.get(thermal, 0) >= THERMAL_RANK.get(old_therm, 0) else old_therm
+                    else:
+                        new_cpu, new_gpu, new_ram, new_swap = cpu_pct, gpu_pct, ram_pct, swap_mb
+                        new_cycles, new_therm = cycles, thermal
+
+                    conn.execute(
+                        """
+                        INSERT INTO daily_peaks (date, peak_cpu, peak_gpu, peak_ram_pct, peak_swap_mb, battery_cycles, max_thermal, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT(date) DO UPDATE SET
+                            peak_cpu = excluded.peak_cpu,
+                            peak_gpu = excluded.peak_gpu,
+                            peak_ram_pct = excluded.peak_ram_pct,
+                            peak_swap_mb = excluded.peak_swap_mb,
+                            battery_cycles = excluded.battery_cycles,
+                            max_thermal = excluded.max_thermal,
+                            updated_at = excluded.updated_at
+                        """,
+                        (today, round(new_cpu, 1), round(new_gpu, 1), round(new_ram, 1), round(new_swap, 1), new_cycles, new_therm, now_iso),
+                    )
+                    cutoff = (datetime.now().date() - timedelta(days=self.retention_days)).isoformat()
+                    conn.execute("DELETE FROM daily_peaks WHERE date < ?", (cutoff,))
+                    conn.commit()
+                    self._cached_history = self._query_locked(conn)
+                    self._last_write_mono = now_mono
+                finally:
+                    conn.close()
+            except sqlite3.Error:
+                pass
+
+    def get_history(self, days: int = 365) -> List[Dict[str, Any]]:
+        """Return cached daily peak records up to `days` days."""
+        with self._lock:
+            if days >= len(self._cached_history):
+                return list(self._cached_history)
+            return list(self._cached_history[-days:])
+
+
 class TelemetryCollector:
     """Multi-tier background daemon collecting fast (2s), medium (10s), and slow (60s) telemetry."""
 
@@ -778,10 +917,12 @@ class TelemetryCollector:
         interval: float = FAST_INTERVAL_SEC,
         medium_interval: float = MEDIUM_INTERVAL_SEC,
         slow_interval: float = SLOW_INTERVAL_SEC,
+        history_store: Optional[HistoryStore] = None,
     ) -> None:
         self.interval = interval
         self.medium_interval = medium_interval
         self.slow_interval = slow_interval
+        self.history = history_store or HistoryStore()
         self._lock = threading.Lock()
         self._collect_lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -961,10 +1102,27 @@ class TelemetryCollector:
                 **medium_copy,
                 **slow_copy,
             }
+            self.history.record_snapshot(snapshot)
+            snapshot["history"] = self.history.get_history(HISTORY_RETENTION_DAYS)
             with self._lock:
                 self._snapshot = snapshot
             self._ready_event.set()
             return snapshot
+
+    def get_config(self) -> Dict[str, Any]:
+        """Return a shallow copy of the current runtime configuration."""
+        with self._lock:
+            return json.loads(json.dumps(self._config))
+
+    def update_pill_config(self, key: str, enabled: bool) -> Dict[str, Any]:
+        """Update a Menu Bar Pill toggle and persist config.json."""
+        with self._lock:
+            pill = dict(self._config.get("pill") or {})
+            pill[key] = bool(enabled)
+            self._config["pill"] = pill
+            cfg_copy = json.loads(json.dumps(self._config))
+        save_config(cfg_copy)
+        return cfg_copy
 
     def wait_ready(self, timeout: float = 2.0) -> bool:
         """Wait for the first background sample to finish."""
@@ -1734,9 +1892,16 @@ class LocalStatsServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, server_address: tuple, RequestHandlerClass: Any, collector: TelemetryCollector) -> None:
+    def __init__(
+        self,
+        server_address: tuple,
+        RequestHandlerClass: Any,
+        collector: TelemetryCollector,
+    ) -> None:
         self.collector = collector
         super().__init__(server_address, RequestHandlerClass)
+        self.port = int(self.server_address[1])
+        self.allowed_hosts = {f"{BIND_HOST}:{self.port}", f"localhost:{self.port}"}
 
 
 class StatsRequestHandler(BaseHTTPRequestHandler):
@@ -1750,17 +1915,14 @@ class StatsRequestHandler(BaseHTTPRequestHandler):
 
     def _is_valid_host(self) -> bool:
         host = (self.headers.get("Host") or "").strip().lower()
-        return host in ALLOWED_HOSTS
+        return host in self.server.allowed_hosts
 
     def _send_security_headers(self) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cache-Control", "no-store")
-        self.send_header(
-            "Content-Security-Policy",
-            "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
-        )
+        self.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline'")
 
     def _send_bytes(self, status: HTTPStatus, content_type: str, payload: bytes, head_only: bool = False) -> None:
         self.send_response(int(status))
@@ -1807,6 +1969,42 @@ class StatsRequestHandler(BaseHTTPRequestHandler):
     def do_HEAD(self) -> None:
         self._handle_read(head_only=True)
 
+    def do_POST(self) -> None:
+        if not self._is_valid_host():
+            self._send_bytes(
+                HTTPStatus.FORBIDDEN,
+                "application/json; charset=utf-8",
+                b'{"error":"Forbidden host"}',
+            )
+            return
+        path = self.path.split("?", 1)[0]
+        if path == "/api/refresh":
+            self.server.collector.trigger_slow_refresh()
+            self._send_bytes(
+                HTTPStatus.OK,
+                "application/json; charset=utf-8",
+                b'{"ok":true}',
+            )
+            return
+        self._send_bytes(
+            HTTPStatus.NOT_FOUND,
+            "application/json; charset=utf-8",
+            b'{"error":"Not found"}',
+        )
+
+
+def bind_local_server(collector: TelemetryCollector, preferred_port: int = DEFAULT_PORT) -> LocalStatsServer:
+    """Probe preferred_port..PORT_FALLBACK_MAX on 127.0.0.1 and return bound server."""
+    end_port = max(preferred_port + 12, PORT_FALLBACK_MAX) if preferred_port > PORT_FALLBACK_MAX else PORT_FALLBACK_MAX
+    last_err: Optional[OSError] = None
+    for candidate in range(preferred_port, end_port + 1):
+        try:
+            return LocalStatsServer((BIND_HOST, candidate), StatsRequestHandler, collector)
+        except OSError as exc:
+            last_err = exc
+            continue
+    raise OSError(f"No available port in {preferred_port}..{end_port}: {last_err}")
+
 
 class MacStatsApp(rumps.App):
     """Notch-safe macOS menu bar widget powered by rumps."""
@@ -1821,16 +2019,44 @@ class MacStatsApp(rumps.App):
         self.collector = collector
         self.server = server
         self.guard = guard
+        self.port = server.port
 
         self.cpu_item = rumps.MenuItem("CPU: --%", callback=None)
         self.load_item = rumps.MenuItem("Load: -- · -- · --", callback=None)
         self.ram_item = rumps.MenuItem("RAM: --G / --G (--G avail)", callback=None)
         self.swap_item = rumps.MenuItem("Swap: --G / --G", callback=None)
         self.batt_item = rumps.MenuItem("Battery: --", callback=None)
+        self.gpu_item = rumps.MenuItem("GPU: --", callback=None)
+        self.therm_item = rumps.MenuItem("Thermal: --", callback=None)
+
         self.proc_header = rumps.MenuItem("Top Processes", callback=None)
         self.proc_items = [rumps.MenuItem("  --", callback=None) for _ in range(3)]
+
+        self.bt_menu = rumps.MenuItem("Bluetooth")
+        self.bt_menu.add(rumps.MenuItem("Scanning...", callback=None))
+        self._last_bt_lines: List[str] = []
+
+        self.clock_menu = rumps.MenuItem("World Clock")
+        self.clock_menu.add(rumps.MenuItem("Loading...", callback=None))
+        self._last_clock_lines: List[str] = []
+
+        cfg = self.collector.get_config()
+        pill_cfg = cfg.get("pill") or {}
+        self.pill_menu = rumps.MenuItem("Menu Bar Pill")
+        self.pill_toggles: Dict[str, rumps.MenuItem] = {}
+        for key, label in (
+            ("cpu", "Show CPU"),
+            ("ram", "Show RAM"),
+            ("battery", "Show Battery"),
+            ("gpu", "Show GPU"),
+        ):
+            item = rumps.MenuItem(label, callback=self._make_pill_toggle(key))
+            item.state = 1 if pill_cfg.get(key, key != "gpu") else 0
+            self.pill_toggles[key] = item
+            self.pill_menu.add(item)
+
         self.dashboard_item = rumps.MenuItem(
-            f"Open Dashboard ({BIND_HOST}:{BIND_PORT})",
+            f"Open Dashboard ({BIND_HOST}:{self.port})",
             callback=self._open_dashboard,
         )
         self.quit_item = rumps.MenuItem("Quit", callback=self._on_quit)
@@ -1841,9 +2067,15 @@ class MacStatsApp(rumps.App):
             self.ram_item,
             self.swap_item,
             self.batt_item,
+            self.gpu_item,
+            self.therm_item,
             rumps.separator,
             self.proc_header,
             *self.proc_items,
+            rumps.separator,
+            self.bt_menu,
+            self.clock_menu,
+            self.pill_menu,
             rumps.separator,
             self.dashboard_item,
             self.quit_item,
@@ -1852,15 +2084,44 @@ class MacStatsApp(rumps.App):
         self._timer.start()
         self._refresh_from_snapshot()
 
+    def _make_pill_toggle(self, key: str) -> Any:
+        def _toggle(sender: rumps.MenuItem) -> None:
+            new_state = not bool(sender.state)
+            sender.state = 1 if new_state else 0
+            self.collector.update_pill_config(key, new_state)
+            self._refresh_from_snapshot()
+
+        return _toggle
+
     def _format_ticker(self, snap: Dict[str, Any]) -> str:
-        cpu_pct = round(float(snap["cpu"]["total_percent"]))
-        used_gb = _fmt_gb(int(snap["memory"]["used"]))
-        batt = snap["battery"]
-        if batt["present"] and batt["percent"] is not None:
-            batt_txt = f"{round(float(batt['percent']))}%"
-        else:
-            batt_txt = "AC"
-        return f"◈ {cpu_pct}% · {used_gb} · {batt_txt}"
+        pill_cfg = (self.collector.get_config().get("pill") or {})
+        parts: List[str] = []
+        if pill_cfg.get("cpu", True):
+            parts.append(f"{round(float(snap['cpu']['total_percent']))}%")
+        if pill_cfg.get("ram", True):
+            parts.append(_fmt_gb(int(snap["memory"]["used"])))
+        if pill_cfg.get("battery", True):
+            batt = snap["battery"]
+            if batt["present"] and batt["percent"] is not None:
+                parts.append(f"{round(float(batt['percent']))}%")
+            else:
+                parts.append("AC")
+        if pill_cfg.get("gpu", False):
+            gpu_pct = (snap.get("gpu") or {}).get("device_percent")
+            parts.append(f"G{round(float(gpu_pct))}%" if gpu_pct is not None else "G--")
+        if not parts:
+            return "◈"
+        return "◈ " + " · ".join(parts)
+
+    def _update_submenu(self, menu_item: rumps.MenuItem, lines: List[str], cache_attr: str) -> None:
+        prev = getattr(self, cache_attr)
+        if lines == prev:
+            return
+        if getattr(menu_item, "_menu", None) is not None:
+            menu_item.clear()
+        for line in lines:
+            menu_item.add(rumps.MenuItem(line, callback=None))
+        setattr(self, cache_attr, list(lines))
 
     def _refresh_from_snapshot(self) -> None:
         snap = self.collector.get_snapshot()
@@ -1902,6 +2163,18 @@ class MacStatsApp(rumps.App):
             suffix = f" · {' · '.join(extra)}" if extra else ""
             self.batt_item.title = f"Battery: {pct} ({state_lbl}){suffix}"
 
+        gpu = snap.get("gpu") or {}
+        if gpu.get("available") and gpu.get("device_percent") is not None:
+            gpu_mem = f" · {gpu['memory_used_mb']:.0f}M" if gpu.get("memory_used_mb") is not None else ""
+            self.gpu_item.title = f"GPU: {gpu['device_percent']:.0f}%{gpu_mem}"
+        else:
+            self.gpu_item.title = "GPU: N/A"
+
+        sensors = snap.get("sensors") or {}
+        therm = sensors.get("thermal", "Nominal")
+        caff = " · Caffeinate ON" if sensors.get("caffeinate_active") else ""
+        self.therm_item.title = f"Thermal: {therm}{caff}"
+
         top3 = snap["processes"]["by_cpu"][:3]
         for idx, item in enumerate(self.proc_items):
             if idx < len(top3):
@@ -1911,11 +2184,30 @@ class MacStatsApp(rumps.App):
             else:
                 item.title = "  --"
 
+        bt_devices = snap.get("bluetooth") or []
+        if bt_devices:
+            bt_lines = []
+            for dev in bt_devices:
+                pct_str = f"{dev['battery_percent']}%" if dev.get("battery_percent") is not None else "--%"
+                details = dev.get("details") or {}
+                if details:
+                    sub = " ".join(f"{k[0].upper()}:{v}%" for k, v in details.items())
+                    bt_lines.append(f"{dev['name']}: {pct_str} ({sub})")
+                else:
+                    bt_lines.append(f"{dev['name']}: {pct_str}")
+        else:
+            bt_lines = ["No connected devices"]
+        self._update_submenu(self.bt_menu, bt_lines, "_last_bt_lines")
+
+        clocks = snap.get("clocks") or []
+        clock_lines = [f"{c['label']}: {c['time_24']} ({c['abbr']})" for c in clocks] or ["No timezones"]
+        self._update_submenu(self.clock_menu, clock_lines, "_last_clock_lines")
+
     def _on_tick(self, _sender: Any) -> None:
         self._refresh_from_snapshot()
 
     def _open_dashboard(self, _sender: Any) -> None:
-        webbrowser.open(f"http://{BIND_HOST}:{BIND_PORT}")
+        webbrowser.open(f"http://{BIND_HOST}:{self.port}")
 
     def shutdown(self) -> None:
         """Stop timer, HTTP server, telemetry collector, and release flock."""
@@ -1936,8 +2228,72 @@ class MacStatsApp(rumps.App):
         rumps.quit_application()
 
 
-def main() -> int:
+def install_launch_agent(port: int = DEFAULT_PORT) -> int:
+    """Write and bootstrap ~/Library/LaunchAgents/com.imono.mac-stats.plist."""
+    script_path = str(Path(__file__).resolve())
+    python_path = str(Path(sys.executable).resolve())
+    LOCK_DIR.mkdir(parents=True, exist_ok=True)
+    LAUNCH_AGENT_PLIST.parent.mkdir(parents=True, exist_ok=True)
+
+    prog_args = [python_path, script_path]
+    if port != DEFAULT_PORT:
+        prog_args.extend(["--port", str(port)])
+
+    plist_obj = {
+        "Label": LAUNCH_AGENT_LABEL,
+        "ProgramArguments": prog_args,
+        "RunAtLoad": True,
+        "KeepAlive": {"SuccessfulExit": False},
+        "WorkingDirectory": str(Path(__file__).resolve().parent),
+        "StandardOutPath": str(LOCK_DIR / "stdout.log"),
+        "StandardErrorPath": str(LOCK_DIR / "stderr.log"),
+    }
+    with open(LAUNCH_AGENT_PLIST, "wb") as fh:
+        plistlib.dump(plist_obj, fh)
+
+    uid = os.getuid()
+    domain = f"gui/{uid}"
+    subprocess.run(["launchctl", "bootout", domain, str(LAUNCH_AGENT_PLIST)], stderr=subprocess.DEVNULL)
+    res = subprocess.run(["launchctl", "bootstrap", domain, str(LAUNCH_AGENT_PLIST)], capture_output=True, text=True)
+    if res.returncode != 0:
+        # Fall back to legacy launchctl load if bootstrap is unavailable in context.
+        subprocess.run(["launchctl", "load", "-w", str(LAUNCH_AGENT_PLIST)], check=False)
+    print(f"Installed LaunchAgent: {LAUNCH_AGENT_PLIST}")
+    return 0
+
+
+def uninstall_launch_agent() -> int:
+    """Bootout and remove ~/Library/LaunchAgents/com.imono.mac-stats.plist."""
+    uid = os.getuid()
+    domain = f"gui/{uid}"
+    if LAUNCH_AGENT_PLIST.exists():
+        subprocess.run(["launchctl", "bootout", domain, str(LAUNCH_AGENT_PLIST)], stderr=subprocess.DEVNULL)
+        subprocess.run(["launchctl", "unload", "-w", str(LAUNCH_AGENT_PLIST)], stderr=subprocess.DEVNULL)
+        LAUNCH_AGENT_PLIST.unlink()
+        print(f"Removed LaunchAgent: {LAUNCH_AGENT_PLIST}")
+    else:
+        print(f"LaunchAgent not installed: {LAUNCH_AGENT_PLIST}")
+    return 0
+
+
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    """Parse CLI arguments for mac-stats."""
+    parser = argparse.ArgumentParser(prog=APP_NAME, description="Lightweight local macOS telemetry")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Preferred localhost port (default: 4598)")
+    parser.add_argument("--once", action="store_true", help="Print one JSON snapshot and exit")
+    parser.add_argument("--install-agent", action="store_true", help="Install LaunchAgent for auto-start on login")
+    parser.add_argument("--uninstall-agent", action="store_true", help="Remove LaunchAgent auto-start plist")
+    return parser.parse_args(argv)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
     """Entry point for mac-stats."""
+    args = parse_args(argv)
+    if args.install_agent:
+        return install_launch_agent(port=args.port)
+    if args.uninstall_agent:
+        return uninstall_launch_agent()
+
     guard = SingleInstanceGuard()
     if not guard.acquire():
         print("mac-stats is already running.", file=sys.stderr)
@@ -1947,15 +2303,23 @@ def main() -> int:
     collector.start()
     collector.wait_ready(timeout=2.5)
 
-    if "--once" in sys.argv:
+    if args.once:
         try:
+            collector.history.record_snapshot(collector.get_snapshot(), force=True)
             print(json.dumps(collector.get_snapshot(), indent=2))
         finally:
             collector.stop()
             guard.release()
         return 0
 
-    server = LocalStatsServer((BIND_HOST, BIND_PORT), StatsRequestHandler, collector)
+    try:
+        server = bind_local_server(collector, preferred_port=args.port)
+    except OSError as exc:
+        print(f"Failed to bind local server: {exc}", file=sys.stderr)
+        collector.stop()
+        guard.release()
+        return 1
+
     http_thread = threading.Thread(target=server.serve_forever, name="mac-stats-http", daemon=True)
     http_thread.start()
 
