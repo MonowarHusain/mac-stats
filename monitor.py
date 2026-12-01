@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 import webbrowser
+from collections import deque
 from contextlib import nullcontext
 from datetime import datetime, timedelta
 from http import HTTPStatus
@@ -75,6 +76,24 @@ STATE: Dict[str, Any] = {}
 
 _VM_PAGE_SIZE_RE = re.compile(r"page size of (\d+) bytes")
 _VM_COMPRESSED_RE = re.compile(r"Pages occupied by compressor:\s+(\d+)")
+SPARK_BARS = "▁▂▃▄▅▆▇█"
+
+
+def sparkline(values: List[float], min_val: float = 0.0, max_val: Optional[float] = None) -> str:
+    """Render numeric samples as a compact Unicode bar sparkline using ▁▂▃▄▅▆▇█."""
+    if not values:
+        return "▁" * 8
+    hi = float(max_val) if max_val is not None else max(float(v) for v in values)
+    lo = float(min_val)
+    if hi <= lo:
+        return SPARK_BARS[0] * len(values)
+    span = hi - lo
+    out: List[str] = []
+    for raw in values:
+        ratio = max(0.0, min(1.0, (float(raw) - lo) / span))
+        idx = min(len(SPARK_BARS) - 1, int(round(ratio * (len(SPARK_BARS) - 1))))
+        out.append(SPARK_BARS[idx])
+    return "".join(out)
 
 
 def _to_signed_64(value: Optional[int]) -> Optional[int]:
@@ -1467,6 +1486,12 @@ class TelemetryCollector:
         self._net_session_base: Optional[Tuple[int, int]] = None
         self._peak_rx_kb_s: float = 0.0
         self._peak_tx_kb_s: float = 0.0
+        self._roll_buffers: Dict[str, deque] = {
+            "battery_pct": deque(maxlen=24),
+            "ram_pct": deque(maxlen=24),
+            "net_down_kbs": deque(maxlen=24),
+            "gpu_pct": deque(maxlen=24),
+        }
 
     def _prime_counters(self) -> None:
         """Prime psutil interval-less CPU counters and I/O baselines on worker thread."""
@@ -1585,9 +1610,11 @@ class TelemetryCollector:
         """Run medium (5s) collectors: GPU, battery, thermal/fan/connections, top 8 procs."""
         procs = collect_top_processes(limit=8)
         conns = collect_connection_counts()
+        gpu_data = collect_gpu(self._gpu_name, self._gpu_cores)
+        batt_data = collect_battery()
         medium_payload = {
-            "gpu": collect_gpu(self._gpu_name, self._gpu_cores),
-            "battery": collect_battery(),
+            "gpu": gpu_data,
+            "battery": batt_data,
             "sensors": collect_thermal_and_assertions(),
             "connections": conns,
             "processes": {"by_cpu": procs["by_cpu"], "by_ram": procs["by_ram"]},
@@ -1595,10 +1622,13 @@ class TelemetryCollector:
             "medium_updated_at": time.time(),
         }
         with STATE_LOCK:
+            self._roll_buffers["battery_pct"].append(float(batt_data.get("percent") or 0.0))
+            self._roll_buffers["gpu_pct"].append(float(gpu_data.get("device_percent") or 0.0))
             self._medium_data = medium_payload
             if STATE:
                 merged = {k: v for k, v in medium_payload.items() if k != "_proc_counts"}
                 STATE.update(merged)
+                STATE["roll_history"] = {k: list(v) for k, v in self._roll_buffers.items()}
         return medium_payload
 
     def collect_slow_once(self) -> Dict[str, Any]:
@@ -1644,6 +1674,10 @@ class TelemetryCollector:
             proc_counts = medium_copy.pop("_proc_counts", None)
             slow_copy["clocks"] = collect_world_clocks(tzs)
             cpu_data = collect_cpu(proc_counts=proc_counts)
+            with STATE_LOCK:
+                self._roll_buffers["ram_pct"].append(float(mem_data.get("used_pct") or 0.0))
+                self._roll_buffers["net_down_kbs"].append(float(net_data.get("rx_kb_s") or 0.0))
+                roll_history = {k: list(v) for k, v in self._roll_buffers.items()}
             snapshot = {
                 "app": APP_NAME,
                 "version": VERSION,
@@ -1651,6 +1685,7 @@ class TelemetryCollector:
                 "uptime_seconds": cpu_data["uptime_seconds"],
                 "spike_guarded": spike_guarded,
                 "config": self.get_config(),
+                "roll_history": roll_history,
                 "cpu": cpu_data,
                 "memory": mem_data,
                 "disk": disk_data,
