@@ -15,10 +15,12 @@ import sys
 import threading
 import time
 import webbrowser
+from datetime import datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import psutil
 import rumps
@@ -29,11 +31,15 @@ BIND_HOST = "127.0.0.1"
 BIND_PORT = 4598
 ALLOWED_HOSTS = {f"{BIND_HOST}:{BIND_PORT}", f"localhost:{BIND_PORT}"}
 FAST_INTERVAL_SEC = 2.0
+MEDIUM_INTERVAL_SEC = 10.0
 SLOW_INTERVAL_SEC = 60.0
 SPIKE_GUARD_MAX_DT_SEC = 10.0
 MIN_DT_SEC = 0.5
 LOCK_DIR = Path.home() / ".mac-stats"
 LOCK_FILE = LOCK_DIR / "app.lock"
+CONFIG_FILE = LOCK_DIR / "config.json"
+DEFAULT_TIMEZONES = ["Asia/Dhaka", "America/New_York", "Europe/London", "UTC"]
+THERMAL_LABELS = {0: "Nominal", 1: "Fair", 2: "Serious", 3: "Critical"}
 
 _VM_PAGE_SIZE_RE = re.compile(r"page size of (\d+) bytes")
 _VM_COMPRESSED_RE = re.compile(r"Pages occupied by compressor:\s+(\d+)")
@@ -416,6 +422,317 @@ def collect_listening_ports(limit: int = 30) -> List[Dict[str, Any]]:
     return ports[:limit]
 
 
+def default_config() -> Dict[str, Any]:
+    """Return default user configuration for mac-stats."""
+    return {
+        "timezones": list(DEFAULT_TIMEZONES),
+        "pill": {
+            "cpu": True,
+            "ram": True,
+            "battery": True,
+            "gpu": False,
+        },
+    }
+
+
+def load_config(config_path: Path = CONFIG_FILE) -> Dict[str, Any]:
+    """Load config from ~/.mac-stats/config.json, merging defaults defensively."""
+    cfg = default_config()
+    try:
+        if config_path.exists():
+            raw = json.loads(config_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                tzs = raw.get("timezones")
+                if isinstance(tzs, list) and all(isinstance(t, str) and t.strip() for t in tzs):
+                    cfg["timezones"] = [t.strip() for t in tzs[:8]]
+                pill = raw.get("pill")
+                if isinstance(pill, dict):
+                    for key in ("cpu", "ram", "battery", "gpu"):
+                        if isinstance(pill.get(key), bool):
+                            cfg["pill"][key] = pill[key]
+    except Exception:
+        pass
+    return cfg
+
+
+def save_config(cfg: Dict[str, Any], config_path: Path = CONFIG_FILE) -> None:
+    """Persist config atomically to ~/.mac-stats/config.json."""
+    try:
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = config_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(config_path)
+    except OSError:
+        pass
+
+
+def collect_gpu() -> Dict[str, Any]:
+    """Collect Apple Silicon GPU utilization & memory via IOAccelerator, with fallback."""
+    raw = _run_cmd(["ioreg", "-ar", "-d", "1", "-w", "0", "-c", "IOAccelerator"], timeout=2.0)
+    if not raw or not raw.strip():
+        return {
+            "available": False,
+            "name": "N/A",
+            "device_percent": None,
+            "renderer_percent": None,
+            "tiler_percent": None,
+            "memory_used_bytes": None,
+            "memory_alloc_bytes": None,
+            "memory_used_mb": None,
+        }
+    try:
+        entries = plistlib.loads(raw)
+    except Exception:
+        entries = []
+
+    if not isinstance(entries, list) or not entries:
+        return {
+            "available": False,
+            "name": "N/A",
+            "device_percent": None,
+            "renderer_percent": None,
+            "tiler_percent": None,
+            "memory_used_bytes": None,
+            "memory_alloc_bytes": None,
+            "memory_used_mb": None,
+        }
+
+    # Prefer entry with PerformanceStatistics populated.
+    chosen = entries[0]
+    for entry in entries:
+        if isinstance(entry, dict) and isinstance(entry.get("PerformanceStatistics"), dict):
+            chosen = entry
+            break
+
+    perf = chosen.get("PerformanceStatistics") or {}
+    if not isinstance(perf, dict):
+        perf = {}
+
+    def _num(*keys: str) -> Optional[float]:
+        for k in keys:
+            val = perf.get(k)
+            if isinstance(val, (int, float)):
+                return float(val)
+        return None
+
+    device_pct = _num("Device Utilization %", "GPU Activity(%)", "GPU Core Utilization")
+    renderer_pct = _num("Renderer Utilization %")
+    tiler_pct = _num("Tiler Utilization %")
+
+    used_bytes = _num("In use system memory", "vramUsedBytes", "gartUsedBytes")
+    alloc_bytes = _num("Alloc system memory", "VRAM,totalMB")
+    if alloc_bytes is not None and "VRAM,totalMB" in perf and "Alloc system memory" not in perf:
+        alloc_bytes = alloc_bytes * 1024 * 1024
+
+    gpu_name = chosen.get("model") or chosen.get("IOClass") or "Apple GPU"
+    if isinstance(gpu_name, bytes):
+        gpu_name = gpu_name.decode("utf-8", errors="replace").rstrip("\x00")
+
+    available = device_pct is not None or renderer_pct is not None or used_bytes is not None
+    return {
+        "available": available,
+        "name": str(gpu_name),
+        "device_percent": round(device_pct, 1) if device_pct is not None else None,
+        "renderer_percent": round(renderer_pct, 1) if renderer_pct is not None else None,
+        "tiler_percent": round(tiler_pct, 1) if tiler_pct is not None else None,
+        "memory_used_bytes": int(used_bytes) if used_bytes is not None else None,
+        "memory_alloc_bytes": int(alloc_bytes) if alloc_bytes is not None else None,
+        "memory_used_mb": round(used_bytes / (1024 ** 2), 1) if used_bytes is not None else None,
+    }
+
+
+def collect_thermal_and_assertions() -> Dict[str, Any]:
+    """Read macOS thermal pressure state and active sleep assertions (caffeinate)."""
+    thermal_level = 0
+    thermal_label = "Nominal"
+    try:
+        import Foundation  # type: ignore
+
+        state = int(Foundation.NSProcessInfo.processInfo().thermalState())
+        if state in THERMAL_LABELS:
+            thermal_level = state
+            thermal_label = THERMAL_LABELS[state]
+    except Exception:
+        raw_therm = _run_cmd(["pmset", "-g", "therm"])
+        if raw_therm:
+            txt = raw_therm.decode("utf-8", errors="replace").lower()
+            if "critical" in txt:
+                thermal_level, thermal_label = 3, "Critical"
+            elif "serious" in txt:
+                thermal_level, thermal_label = 2, "Serious"
+
+    raw_assert = _run_cmd(["pmset", "-g", "assertions"])
+    prevent_idle = False
+    caffeinate_active = False
+    assertions: List[Dict[str, Any]] = []
+
+    if raw_assert:
+        text = raw_assert.decode("utf-8", errors="replace")
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("PreventUserIdleSystemSleep") and stripped.endswith("1"):
+                prevent_idle = True
+            elif stripped.startswith("PreventSystemSleep") and not stripped.startswith("PreventSystemSleepSecurity") and stripped.endswith("1"):
+                prevent_idle = True
+            elif stripped.startswith("pid "):
+                m = re.match(r"pid\s+(\d+)\(([^)]+)\):.*\b(NoIdleSleepAssertion|PreventUserIdleSystemSleep|PreventSystemSleep|PreventUserIdleDisplaySleep)\b", stripped)
+                if m:
+                    pid = int(m.group(1))
+                    proc_name = m.group(2).strip()
+                    a_type = m.group(3)
+                    if proc_name.lower() == "caffeinate":
+                        caffeinate_active = True
+                    if a_type in ("NoIdleSleepAssertion", "PreventUserIdleSystemSleep", "PreventSystemSleep"):
+                        prevent_idle = True
+                    assertions.append({"pid": pid, "process": proc_name, "type": a_type})
+
+    return {
+        "thermal": thermal_label,
+        "thermal_level": thermal_level,
+        "caffeinate_active": caffeinate_active,
+        "prevent_idle_sleep": prevent_idle,
+        "assertion_count": len(assertions),
+        "assertions": assertions[:8],
+    }
+
+
+def _parse_bt_pct(val: Any) -> Optional[int]:
+    """Parse Bluetooth battery percentage strings like '85%' or integer values."""
+    if isinstance(val, (int, float)):
+        pct = int(round(val))
+        return pct if 0 <= pct <= 100 else None
+    if isinstance(val, str):
+        m = re.search(r"(\d+)", val)
+        if m:
+            pct = int(m.group(1))
+            return pct if 0 <= pct <= 100 else None
+    return None
+
+
+def collect_bluetooth_devices() -> List[Dict[str, Any]]:
+    """Collect connected Bluetooth devices & battery % without exposing MAC addresses."""
+    devices_by_name: Dict[str, Dict[str, Any]] = {}
+
+    raw_sp = _run_cmd(["system_profiler", "SPBluetoothDataType", "-json"], timeout=4.0)
+    if raw_sp:
+        try:
+            payload = json.loads(raw_sp.decode("utf-8", errors="replace"))
+            bt_list = payload.get("SPBluetoothDataType") or []
+            for entry in bt_list:
+                if not isinstance(entry, dict):
+                    continue
+                connected = entry.get("device_connected") or []
+                if not isinstance(connected, list):
+                    continue
+                for item in connected:
+                    if not isinstance(item, dict):
+                        continue
+                    for dev_name, props in item.items():
+                        if not isinstance(props, dict):
+                            continue
+                        # Omit device_address (MAC address) strictly for privacy.
+                        main_pct = _parse_bt_pct(
+                            props.get("device_batteryLevelMain") or props.get("device_batteryPercent")
+                        )
+                        left_pct = _parse_bt_pct(props.get("device_batteryLevelLeft"))
+                        right_pct = _parse_bt_pct(props.get("device_batteryLevelRight"))
+                        case_pct = _parse_bt_pct(props.get("device_batteryLevelCase"))
+
+                        details: Dict[str, int] = {}
+                        if left_pct is not None:
+                            details["left"] = left_pct
+                        if right_pct is not None:
+                            details["right"] = right_pct
+                        if case_pct is not None:
+                            details["case"] = case_pct
+
+                        if main_pct is None and details:
+                            sub_vals = [v for k, v in details.items() if k in ("left", "right")]
+                            if sub_vals:
+                                main_pct = min(sub_vals)
+
+                        devices_by_name[dev_name] = {
+                            "name": str(dev_name),
+                            "type": str(props.get("device_minorType") or "Bluetooth"),
+                            "battery_percent": main_pct,
+                            "details": details,
+                        }
+        except Exception:
+            pass
+
+    raw_io = _run_cmd(["ioreg", "-ar", "-k", "BatteryPercent"], timeout=2.0)
+    if raw_io and raw_io.strip():
+        try:
+            io_entries = plistlib.loads(raw_io)
+            if isinstance(io_entries, list):
+                for entry in io_entries:
+                    if not isinstance(entry, dict):
+                        continue
+                    name = entry.get("Product") or entry.get("DeviceName") or entry.get("Name")
+                    pct = _parse_bt_pct(entry.get("BatteryPercent"))
+                    if not name or pct is None:
+                        continue
+                    name_str = str(name)
+                    details: Dict[str, int] = {}
+                    for k_src, k_dst in (
+                        ("BatteryPercentLeft", "left"),
+                        ("BatteryPercentRight", "right"),
+                        ("BatteryPercentCase", "case"),
+                    ):
+                        sub = _parse_bt_pct(entry.get(k_src))
+                        if sub is not None:
+                            details[k_dst] = sub
+                    if name_str in devices_by_name:
+                        if devices_by_name[name_str]["battery_percent"] is None:
+                            devices_by_name[name_str]["battery_percent"] = pct
+                        if details and not devices_by_name[name_str]["details"]:
+                            devices_by_name[name_str]["details"] = details
+                    else:
+                        devices_by_name[name_str] = {
+                            "name": name_str,
+                            "type": str(entry.get("Transport") or "HID"),
+                            "battery_percent": pct,
+                            "details": details,
+                        }
+        except Exception:
+            pass
+
+    return list(devices_by_name.values())
+
+
+def collect_world_clocks(timezones: Optional[List[str]] = None) -> List[Dict[str, str]]:
+    """Format DST-accurate world clock entries via zoneinfo.ZoneInfo."""
+    tz_list = timezones or DEFAULT_TIMEZONES
+    clocks: List[Dict[str, str]] = []
+    for tz_name in tz_list:
+        try:
+            zi = ZoneInfo(tz_name)
+        except (ZoneInfoNotFoundError, ValueError):
+            continue
+        now = datetime.now(zi)
+        city = tz_name.rsplit("/", 1)[-1].replace("_", " ")
+        clocks.append(
+            {
+                "zone": tz_name,
+                "label": city,
+                "time_24": now.strftime("%H:%M"),
+                "time_12": now.strftime("%I:%M %p").lstrip("0"),
+                "date": now.strftime("%a %b %d"),
+                "abbr": now.tzname() or tz_name,
+                "offset": now.strftime("%z"),
+            }
+        )
+    return clocks
+
+
+def collect_uptime_seconds() -> int:
+    """Return system uptime in seconds."""
+    try:
+        return max(0, int(time.time() - psutil.boot_time()))
+    except Exception:
+        return 0
+
+
 class SingleInstanceGuard:
     """Enforce a single running mac-stats process via fcntl.flock()."""
 
@@ -454,24 +771,53 @@ class SingleInstanceGuard:
 
 
 class TelemetryCollector:
-    """Multi-tier background daemon collecting fast (2s) and slow (60s) telemetry."""
+    """Multi-tier background daemon collecting fast (2s), medium (10s), and slow (60s) telemetry."""
 
     def __init__(
         self,
         interval: float = FAST_INTERVAL_SEC,
+        medium_interval: float = MEDIUM_INTERVAL_SEC,
         slow_interval: float = SLOW_INTERVAL_SEC,
     ) -> None:
         self.interval = interval
+        self.medium_interval = medium_interval
         self.slow_interval = slow_interval
         self._lock = threading.Lock()
         self._collect_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._ready_event = threading.Event()
+        self._medium_refresh_event = threading.Event()
         self._slow_refresh_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
+        self._medium_thread: Optional[threading.Thread] = None
         self._slow_thread: Optional[threading.Thread] = None
         self._snapshot: Dict[str, Any] = {}
-        self._slow_data: Dict[str, Any] = {"ports": []}
+        self._config: Dict[str, Any] = load_config()
+        self._medium_data: Dict[str, Any] = {
+            "gpu": {
+                "available": False,
+                "name": "N/A",
+                "device_percent": None,
+                "renderer_percent": None,
+                "tiler_percent": None,
+                "memory_used_bytes": None,
+                "memory_alloc_bytes": None,
+                "memory_used_mb": None,
+            },
+            "sensors": {
+                "thermal": "Nominal",
+                "thermal_level": 0,
+                "caffeinate_active": False,
+                "prevent_idle_sleep": False,
+                "assertion_count": 0,
+                "assertions": [],
+            },
+        }
+        self._slow_data: Dict[str, Any] = {
+            "ports": [],
+            "bluetooth": [],
+            "clocks": collect_world_clocks(self._config.get("timezones")),
+        }
 
         self._last_io_mono: Optional[float] = None
         self._last_disk_rw: Optional[Tuple[int, int]] = None
@@ -553,34 +899,58 @@ class TelemetryCollector:
         }
         return disk_out, net_out, spike_guarded
 
+    def collect_medium_once(self) -> Dict[str, Any]:
+        """Run medium (10s) collectors: GPU and thermal/sleep assertions."""
+        medium_payload = {
+            "gpu": collect_gpu(),
+            "sensors": collect_thermal_and_assertions(),
+            "medium_updated_at": time.time(),
+        }
+        with self._lock:
+            self._medium_data = medium_payload
+            if self._snapshot:
+                self._snapshot = {**self._snapshot, **medium_payload}
+        return medium_payload
+
     def collect_slow_once(self) -> Dict[str, Any]:
-        """Run slow (60s) collectors and cache the result."""
+        """Run slow (60s) collectors: listening ports, Bluetooth, and world clock config."""
+        cfg = load_config()
         ports = collect_listening_ports()
+        bluetooth = collect_bluetooth_devices()
+        clocks = collect_world_clocks(cfg.get("timezones"))
         slow_payload = {
             "ports": ports,
+            "bluetooth": bluetooth,
+            "clocks": clocks,
             "slow_updated_at": time.time(),
         }
         with self._lock:
+            self._config = cfg
             self._slow_data = slow_payload
             if self._snapshot:
                 self._snapshot = {**self._snapshot, **slow_payload}
         return slow_payload
 
     def trigger_slow_refresh(self) -> None:
-        """Wake slow worker thread immediately for on-demand refresh."""
+        """Wake medium and slow worker threads immediately for on-demand refresh."""
+        self._medium_refresh_event.set()
         self._slow_refresh_event.set()
 
     def collect_once(self) -> Dict[str, Any]:
-        """Collect one complete fast telemetry snapshot and merge slow caches."""
+        """Collect one complete fast telemetry snapshot and merge medium/slow caches."""
         with self._collect_lock:
             procs = collect_top_processes(limit=5)
             disk_data, net_data, spike_guarded = self._compute_disk_and_net()
             with self._lock:
+                medium_copy = dict(self._medium_data)
                 slow_copy = dict(self._slow_data)
+                tzs = list(self._config.get("timezones") or DEFAULT_TIMEZONES)
+            slow_copy["clocks"] = collect_world_clocks(tzs)
             snapshot = {
                 "app": APP_NAME,
                 "version": VERSION,
                 "timestamp": time.time(),
+                "uptime_seconds": collect_uptime_seconds(),
                 "spike_guarded": spike_guarded,
                 "cpu": collect_cpu(),
                 "memory": collect_memory(),
@@ -588,6 +958,7 @@ class TelemetryCollector:
                 "disk": disk_data,
                 "network": net_data,
                 "processes": procs,
+                **medium_copy,
                 **slow_copy,
             }
             with self._lock:
@@ -622,6 +993,22 @@ class TelemetryCollector:
                 # Keep collector alive even if a transient OS query fails.
                 continue
 
+    def _run_medium_loop(self) -> None:
+        """Poll medium telemetry (GPU, thermal, assertions) every 10s or on refresh."""
+        try:
+            self.collect_medium_once()
+        except Exception:
+            pass
+        while not self._stop_event.is_set():
+            self._medium_refresh_event.wait(timeout=self.medium_interval)
+            self._medium_refresh_event.clear()
+            if self._stop_event.is_set():
+                break
+            try:
+                self.collect_medium_once()
+            except Exception:
+                continue
+
     def _run_slow_loop(self) -> None:
         """Poll slow telemetry every 60s or immediately on manual refresh."""
         try:
@@ -646,6 +1033,9 @@ class TelemetryCollector:
         if self._thread is None or not self._thread.is_alive():
             self._thread = threading.Thread(target=self._run_loop, name="mac-stats-fast", daemon=True)
             self._thread.start()
+        if self._medium_thread is None or not self._medium_thread.is_alive():
+            self._medium_thread = threading.Thread(target=self._run_medium_loop, name="mac-stats-medium", daemon=True)
+            self._medium_thread.start()
         if self._slow_thread is None or not self._slow_thread.is_alive():
             self._slow_thread = threading.Thread(target=self._run_slow_loop, name="mac-stats-slow", daemon=True)
             self._slow_thread.start()
@@ -653,8 +1043,9 @@ class TelemetryCollector:
     def stop(self) -> None:
         """Signal collector threads to stop and wait briefly."""
         self._stop_event.set()
+        self._medium_refresh_event.set()
         self._slow_refresh_event.set()
-        for thr in (self._thread, self._slow_thread):
+        for thr in (self._thread, self._medium_thread, self._slow_thread):
             if thr is not None and thr.is_alive():
                 thr.join(timeout=1.0)
 
