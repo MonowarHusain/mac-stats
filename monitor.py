@@ -1869,7 +1869,8 @@ DASHBOARD_HTML = """<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>mac-stats // System Telemetry</title>
+  <title>mac-stats · by iMono</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0f14'/%3E%3Cpath d='M16 5L27 16L16 27L5 16Z' fill='none' stroke='%23e2e8f0' stroke-width='2'/%3E%3Cpath d='M16 10.5L21.5 16L16 21.5L10.5 16Z' fill='%23e2e8f0'/%3E%3C/svg%3E">
   <style>
     :root {
       --bg: #0b0f14;
@@ -2233,6 +2234,33 @@ DASHBOARD_HTML = """<!doctype html>
       border: 1px solid var(--border);
       border-radius: 4px;
     }
+    .brand-vendor {
+      font-size: 11px;
+      color: var(--dim);
+      text-decoration: none;
+      border-bottom: 1px solid transparent;
+    }
+    .brand-vendor:hover {
+      color: var(--muted);
+      border-bottom-color: var(--border);
+    }
+    .footer {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--dim);
+    }
+    .footer a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .footer a:hover {
+      color: var(--text);
+    }
   </style>
 </head>
 <body>
@@ -2241,6 +2269,7 @@ DASHBOARD_HTML = """<!doctype html>
       <div class="brand">
         <span class="brand-mark">◈</span>
         <span class="mono">MAC-STATS // SYSTEM TELEMETRY</span>
+        <a class="brand-vendor mono" href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">by iMono</a>
         <span class="pill mono" id="app-version">v1.0.0</span>
         <span class="pill mono" id="host-badge">127.0.0.1:4598</span>
       </div>
@@ -2504,6 +2533,10 @@ DASHBOARD_HTML = """<!doctype html>
         </table>
       </section>
     </main>
+    <footer class="footer mono">
+      <span>mac-stats v1.0.0 · developed by <a href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">iMono</a> · MIT License</span>
+      <span>100% local · 127.0.0.1</span>
+    </footer>
   </div>
 
   <script>
@@ -3229,7 +3262,7 @@ class StatsRequestHandler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline'")
+        self.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline'; img-src 'self' data:")
         self.send_header("X-Powered-By", f"{APP_VENDOR}/{APP_NAME}")
 
     def _send_bytes(self, status: HTTPStatus, content_type: str, payload: bytes, head_only: bool = False) -> None:
