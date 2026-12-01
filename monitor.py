@@ -48,11 +48,11 @@ DEFAULT_PORT = 4598
 PORT_FALLBACK_MAX = 4610
 BIND_PORT = DEFAULT_PORT
 ALLOWED_HOSTS = {f"{BIND_HOST}:{BIND_PORT}", f"localhost:{BIND_PORT}"}
-FAST_INTERVAL_SEC = 1.5
+FAST_INTERVAL_SEC = 2.0
 UI_REFRESH_INTERVAL_SEC = 1.5
 PROCESS_INTERVAL_SEC = 5.0
 BATTERY_INTERVAL_SEC = 5.0
-MEDIUM_INTERVAL_SEC = 10.0
+MEDIUM_INTERVAL_SEC = 5.0
 SLOW_INTERVAL_SEC = 60.0
 SPIKE_GUARD_MAX_DT_SEC = 10.0
 MIN_DT_SEC = 0.5
@@ -123,8 +123,20 @@ def _read_ioreg_battery() -> Optional[Dict[str, Any]]:
     return entry
 
 
-def collect_cpu() -> Dict[str, Any]:
-    """Collect CPU utilization, user/system split, per-core %, and load averages."""
+def _format_uptime(seconds: int) -> str:
+    """Format uptime seconds into compact Xd Xh Xm string."""
+    days, rem = divmod(max(0, seconds), 86400)
+    hours, rem = divmod(rem, 3600)
+    mins = rem // 60
+    if days > 0:
+        return f"{days}d {hours}h {mins}m"
+    if hours > 0:
+        return f"{hours}h {mins}m"
+    return f"{mins}m"
+
+
+def collect_cpu(proc_counts: Optional[Tuple[int, int]] = None) -> Dict[str, Any]:
+    """Collect CPU utilization, user/system/idle split, per-core %, load averages, and uptime."""
     times = psutil.cpu_times_percent(interval=None)
     user = round(float(times.user), 1)
     system = round(float(times.system), 1)
@@ -137,6 +149,12 @@ def collect_cpu() -> Dict[str, Any]:
     except OSError:
         load_1, load_5, load_15 = 0.0, 0.0, 0.0
 
+    uptime_sec = collect_uptime_seconds()
+    if proc_counts is not None:
+        proc_cnt, thread_cnt = proc_counts
+    else:
+        proc_cnt, thread_cnt = len(psutil.pids()), 0
+
     return {
         "total_percent": total,
         "user_percent": user,
@@ -146,14 +164,35 @@ def collect_cpu() -> Dict[str, Any]:
         "logical_cores": psutil.cpu_count(logical=True) or len(per_core),
         "physical_cores": psutil.cpu_count(logical=False) or len(per_core),
         "load_avg": [load_1, load_5, load_15],
+        "uptime_seconds": uptime_sec,
+        "uptime_text": _format_uptime(uptime_sec),
+        "process_count": proc_cnt,
+        "thread_count": thread_cnt,
     }
 
 
+def collect_memory_pressure() -> Tuple[str, int]:
+    """Read macOS memory pressure via sysctl kern.memorystatus_vm_pressure_level."""
+    raw = _run_cmd(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"], timeout=1.0)
+    if not raw:
+        return "Normal", 1
+    try:
+        level = int(raw.decode("utf-8", errors="replace").strip())
+    except ValueError:
+        return "Normal", 1
+    if level >= 4:
+        return "Critical", level
+    if level >= 2:
+        return "Warn", level
+    return "Normal", level
+
+
 def collect_memory() -> Dict[str, Any]:
-    """Collect honest macOS RAM (available headroom, active, wired, compressed) and Swap."""
+    """Collect honest macOS RAM (available, active, wired, compressed, inactive), pressure, and Swap."""
     vm = psutil.virtual_memory()
     swap = psutil.swap_memory()
     compressed = _read_compressed_bytes()
+    pressure_label, pressure_level = collect_memory_pressure()
     total = int(vm.total)
     available = int(vm.available)
     used_honest = max(0, total - available)
@@ -172,9 +211,15 @@ def collect_memory() -> Dict[str, Any]:
         "wired": wired,
         "compressed": compressed,
         "inactive": inactive,
+        "pressure": pressure_label,
+        "pressure_level": pressure_level,
         "swap_used": int(swap.used),
         "swap_total": int(swap.total),
         "swap_percent": round(float(swap.percent), 1),
+        "swap_sin_bytes": int(swap.sin),
+        "swap_sout_bytes": int(swap.sout),
+        "swap_in_mb_s": 0.0,
+        "swap_out_mb_s": 0.0,
     }
 
 
@@ -329,14 +374,20 @@ def collect_battery() -> Dict[str, Any]:
     }
 
 
-def collect_top_processes(limit: int = 5) -> Dict[str, List[Dict[str, Any]]]:
-    """Collect top processes by CPU and RSS without ever reading cmdline."""
+def collect_top_processes(limit: int = 8) -> Dict[str, Any]:
+    """Collect top processes by CPU and RSS plus active process/thread totals without cmdline."""
     entries: List[Dict[str, Any]] = []
-    # Only request pid, name, cpu_percent, and memory_info (batched oneshot) — never cmdline.
-    for proc in psutil.process_iter(attrs=["pid", "name", "cpu_percent", "memory_info"]):
+    proc_count = 0
+    thread_count = 0
+    # Only request pid, name, cpu_percent, memory_info, and num_threads (batched oneshot) — never cmdline.
+    for proc in psutil.process_iter(attrs=["pid", "name", "cpu_percent", "memory_info", "num_threads"]):
         try:
             info = proc.info
             pid = int(info["pid"])
+            proc_count += 1
+            n_threads = info.get("num_threads")
+            if isinstance(n_threads, int) and n_threads > 0:
+                thread_count += n_threads
             if pid == 0:
                 continue
             name = info.get("name") or f"pid-{pid}"
@@ -357,7 +408,12 @@ def collect_top_processes(limit: int = 5) -> Dict[str, List[Dict[str, Any]]]:
 
     by_cpu = heapq.nlargest(limit, entries, key=lambda p: (p["cpu_percent"], p["rss"]))
     by_ram = heapq.nlargest(limit, entries, key=lambda p: (p["rss"], p["cpu_percent"]))
-    return {"by_cpu": by_cpu, "by_ram": by_ram}
+    return {
+        "by_cpu": by_cpu,
+        "by_ram": by_ram,
+        "process_count": proc_count,
+        "thread_count": thread_count,
+    }
 
 
 def collect_disk_raw() -> Dict[str, Any]:
@@ -525,19 +581,42 @@ def save_config(cfg: Dict[str, Any], config_path: Path = CONFIG_FILE) -> None:
         pass
 
 
-def collect_gpu() -> Dict[str, Any]:
+def detect_gpu_identity() -> Tuple[str, Optional[int]]:
+    """Cache GPU model name and core count once at startup via SPDisplaysDataType."""
+    raw = _run_cmd(["system_profiler", "SPDisplaysDataType", "-json"], timeout=4.0)
+    if not raw:
+        return "Apple GPU", None
+    try:
+        payload = json.loads(raw.decode("utf-8", errors="replace"))
+        displays = payload.get("SPDisplaysDataType") or []
+        for entry in displays:
+            if isinstance(entry, dict):
+                model = entry.get("sppci_model") or entry.get("_name")
+                cores_raw = entry.get("sppci_cores")
+                cores = int(cores_raw) if cores_raw is not None and str(cores_raw).isdigit() else None
+                if model:
+                    return str(model), cores
+    except Exception:
+        pass
+    return "Apple GPU", None
+
+
+def collect_gpu(cached_name: Optional[str] = None, cached_cores: Optional[int] = None) -> Dict[str, Any]:
     """Collect Apple Silicon GPU utilization & memory via IOAccelerator, with fallback."""
+    fallback_name = cached_name or "N/A"
     raw = _run_cmd(["ioreg", "-ar", "-d", "1", "-w", "0", "-c", "IOAccelerator"], timeout=2.0)
     if not raw or not raw.strip():
         return {
             "available": False,
-            "name": "N/A",
+            "name": fallback_name,
+            "cores": cached_cores,
             "device_percent": None,
             "renderer_percent": None,
             "tiler_percent": None,
             "memory_used_bytes": None,
             "memory_alloc_bytes": None,
             "memory_used_mb": None,
+            "memory_alloc_mb": None,
         }
     try:
         entries = plistlib.loads(raw)
@@ -547,13 +626,15 @@ def collect_gpu() -> Dict[str, Any]:
     if not isinstance(entries, list) or not entries:
         return {
             "available": False,
-            "name": "N/A",
+            "name": fallback_name,
+            "cores": cached_cores,
             "device_percent": None,
             "renderer_percent": None,
             "tiler_percent": None,
             "memory_used_bytes": None,
             "memory_alloc_bytes": None,
             "memory_used_mb": None,
+            "memory_alloc_mb": None,
         }
 
     # Prefer entry with PerformanceStatistics populated.
@@ -583,7 +664,7 @@ def collect_gpu() -> Dict[str, Any]:
     if alloc_bytes is not None and "VRAM,totalMB" in perf and "Alloc system memory" not in perf:
         alloc_bytes = alloc_bytes * 1024 * 1024
 
-    gpu_name = chosen.get("model") or chosen.get("IOClass") or "Apple GPU"
+    gpu_name = cached_name or chosen.get("model") or chosen.get("IOClass") or "Apple GPU"
     if isinstance(gpu_name, bytes):
         gpu_name = gpu_name.decode("utf-8", errors="replace").rstrip("\x00")
 
@@ -591,12 +672,14 @@ def collect_gpu() -> Dict[str, Any]:
     return {
         "available": available,
         "name": str(gpu_name),
+        "cores": cached_cores,
         "device_percent": round(device_pct, 1) if device_pct is not None else None,
         "renderer_percent": round(renderer_pct, 1) if renderer_pct is not None else None,
         "tiler_percent": round(tiler_pct, 1) if tiler_pct is not None else None,
         "memory_used_bytes": int(used_bytes) if used_bytes is not None else None,
         "memory_alloc_bytes": int(alloc_bytes) if alloc_bytes is not None else None,
         "memory_used_mb": round(used_bytes / (1024 ** 2), 1) if used_bytes is not None else None,
+        "memory_alloc_mb": round(alloc_bytes / (1024 ** 2), 1) if alloc_bytes is not None else None,
     }
 
 
@@ -987,17 +1070,21 @@ class TelemetryCollector:
         self._slow_thread: Optional[threading.Thread] = None
         self._snapshot: Dict[str, Any] = STATE
         self._config: Dict[str, Any] = load_config()
+        self._gpu_name, self._gpu_cores = detect_gpu_identity()
         self._medium_data: Dict[str, Any] = {
             "gpu": {
                 "available": False,
-                "name": "N/A",
+                "name": self._gpu_name,
+                "cores": self._gpu_cores,
                 "device_percent": None,
                 "renderer_percent": None,
                 "tiler_percent": None,
                 "memory_used_bytes": None,
                 "memory_alloc_bytes": None,
                 "memory_used_mb": None,
+                "memory_alloc_mb": None,
             },
+            "battery": {},
             "sensors": {
                 "thermal": "Nominal",
                 "thermal_level": 0,
@@ -1006,6 +1093,7 @@ class TelemetryCollector:
                 "assertion_count": 0,
                 "assertions": [],
             },
+            "processes": {"by_cpu": [], "by_ram": [], "process_count": 0, "thread_count": 0},
         }
         self._slow_data: Dict[str, Any] = {
             "ports": [],
@@ -1016,11 +1104,8 @@ class TelemetryCollector:
         self._last_io_mono: Optional[float] = None
         self._last_disk_rw: Optional[Tuple[int, int]] = None
         self._last_net_io: Optional[Tuple[int, int]] = None
+        self._last_swap_io: Optional[Tuple[int, int]] = None
         self._net_session_base: Optional[Tuple[int, int]] = None
-        self._last_proc_mono: Optional[float] = None
-        self._cached_procs: Dict[str, List[Dict[str, Any]]] = {"by_cpu": [], "by_ram": []}
-        self._last_battery_mono: Optional[float] = None
-        self._cached_battery: Dict[str, Any] = {}
 
     def _prime_counters(self) -> None:
         """Prime psutil interval-less CPU counters and I/O baselines on worker thread."""
@@ -1030,19 +1115,23 @@ class TelemetryCollector:
             pass
         disk_raw = collect_disk_raw()
         net_raw = collect_network_raw()
+        swap = psutil.swap_memory()
         self._last_io_mono = time.monotonic()
         self._last_disk_rw = (disk_raw["read_bytes"], disk_raw["write_bytes"])
         self._last_net_io = (net_raw["bytes_sent"], net_raw["bytes_recv"])
+        self._last_swap_io = (int(swap.sin), int(swap.sout))
         self._net_session_base = self._last_net_io
 
-    def _compute_disk_and_net(self) -> Tuple[Dict[str, Any], Dict[str, Any], bool]:
-        """Compute disk and network rates with sleep/wake spike guard."""
+    def _compute_fast_io_and_memory(self) -> Tuple[Dict[str, Any], Dict[str, Any], Dict[str, Any], bool]:
+        """Compute disk, network, and swap I/O rates with sleep/wake spike guard."""
         now_mono = time.monotonic()
         disk_raw = collect_disk_raw()
         net_raw = collect_network_raw()
+        mem_data = collect_memory()
 
         curr_disk = (disk_raw["read_bytes"], disk_raw["write_bytes"])
         curr_net = (net_raw["bytes_sent"], net_raw["bytes_recv"])
+        curr_swap = (mem_data["swap_sin_bytes"], mem_data["swap_sout_bytes"])
         if self._net_session_base is None:
             self._net_session_base = curr_net
 
@@ -1051,6 +1140,8 @@ class TelemetryCollector:
         write_mb_s = 0.0
         tx_kb_s = 0.0
         rx_kb_s = 0.0
+        swap_in_mb_s = 0.0
+        swap_out_mb_s = 0.0
 
         if self._last_io_mono is not None and self._last_disk_rw is not None and self._last_net_io is not None:
             raw_dt = now_mono - self._last_io_mono
@@ -1069,9 +1160,19 @@ class TelemetryCollector:
                 tx_kb_s = round((d_tx / dt) / 1024.0, 1)
                 rx_kb_s = round((d_rx / dt) / 1024.0, 1)
 
+                if self._last_swap_io is not None:
+                    d_sin = max(0, curr_swap[0] - self._last_swap_io[0])
+                    d_sout = max(0, curr_swap[1] - self._last_swap_io[1])
+                    swap_in_mb_s = round((d_sin / dt) / (1024 ** 2), 2)
+                    swap_out_mb_s = round((d_sout / dt) / (1024 ** 2), 2)
+
         self._last_io_mono = now_mono
         self._last_disk_rw = curr_disk
         self._last_net_io = curr_net
+        self._last_swap_io = curr_swap
+
+        mem_data["swap_in_mb_s"] = swap_in_mb_s
+        mem_data["swap_out_mb_s"] = swap_out_mb_s
 
         disk_out = {
             **disk_raw,
@@ -1092,19 +1193,24 @@ class TelemetryCollector:
             "session_tx_bytes": session_tx,
             "session_rx_bytes": session_rx,
         }
-        return disk_out, net_out, spike_guarded
+        return mem_data, disk_out, net_out, spike_guarded
 
     def collect_medium_once(self) -> Dict[str, Any]:
-        """Run medium (10s) collectors: GPU and thermal/sleep assertions."""
+        """Run medium (5s) collectors: GPU, battery, thermal/assertions, and top 8 processes."""
+        procs = collect_top_processes(limit=8)
         medium_payload = {
-            "gpu": collect_gpu(),
+            "gpu": collect_gpu(self._gpu_name, self._gpu_cores),
+            "battery": collect_battery(),
             "sensors": collect_thermal_and_assertions(),
+            "processes": {"by_cpu": procs["by_cpu"], "by_ram": procs["by_ram"]},
+            "_proc_counts": (procs["process_count"], procs["thread_count"]),
             "medium_updated_at": time.time(),
         }
         with STATE_LOCK:
             self._medium_data = medium_payload
             if STATE:
-                STATE.update(medium_payload)
+                merged = {k: v for k, v in medium_payload.items() if k != "_proc_counts"}
+                STATE.update(merged)
         return medium_payload
 
     def collect_slow_once(self) -> Dict[str, Any]:
@@ -1128,43 +1234,34 @@ class TelemetryCollector:
 
     def trigger_slow_refresh(self) -> None:
         """Wake medium and slow worker threads immediately for on-demand refresh."""
-        self._last_battery_mono = None
         self._medium_refresh_event.set()
         self._slow_refresh_event.set()
 
     def collect_once(self) -> Dict[str, Any]:
         """Collect one complete fast telemetry snapshot and publish to shared STATE."""
         with self._collect_lock:
-            now_mono = time.monotonic()
-            if self._last_proc_mono is None or (now_mono - self._last_proc_mono) >= PROCESS_INTERVAL_SEC:
-                self._cached_procs = collect_top_processes(limit=5)
-                self._last_proc_mono = now_mono
-            procs = {
-                "by_cpu": list(self._cached_procs.get("by_cpu") or []),
-                "by_ram": list(self._cached_procs.get("by_ram") or []),
-            }
-            if self._last_battery_mono is None or (now_mono - self._last_battery_mono) >= BATTERY_INTERVAL_SEC:
-                self._cached_battery = collect_battery()
-                self._last_battery_mono = now_mono
-            battery_data = dict(self._cached_battery)
-            disk_data, net_data, spike_guarded = self._compute_disk_and_net()
+            with STATE_LOCK:
+                has_batt = bool((self._medium_data.get("battery") or {}))
+            if not has_batt:
+                self.collect_medium_once()
+            mem_data, disk_data, net_data, spike_guarded = self._compute_fast_io_and_memory()
             with STATE_LOCK:
                 medium_copy = dict(self._medium_data)
                 slow_copy = dict(self._slow_data)
                 tzs = list(self._config.get("timezones") or DEFAULT_TIMEZONES)
+            proc_counts = medium_copy.pop("_proc_counts", None)
             slow_copy["clocks"] = collect_world_clocks(tzs)
+            cpu_data = collect_cpu(proc_counts=proc_counts)
             snapshot = {
                 "app": APP_NAME,
                 "version": VERSION,
                 "timestamp": time.time(),
-                "uptime_seconds": collect_uptime_seconds(),
+                "uptime_seconds": cpu_data["uptime_seconds"],
                 "spike_guarded": spike_guarded,
-                "cpu": collect_cpu(),
-                "memory": collect_memory(),
-                "battery": battery_data,
+                "cpu": cpu_data,
+                "memory": mem_data,
                 "disk": disk_data,
                 "network": net_data,
-                "processes": procs,
                 **medium_copy,
                 **slow_copy,
             }
@@ -1219,11 +1316,14 @@ class TelemetryCollector:
                 continue
 
     def _run_medium_loop(self) -> None:
-        """Poll medium telemetry (GPU, thermal, assertions) every 10s or on refresh."""
-        try:
-            self.collect_medium_once()
-        except Exception:
+        """Poll medium telemetry (GPU, battery, sensors, top 8 procs) every 5s or on refresh."""
+        for _ in psutil.process_iter(attrs=["pid", "cpu_percent"]):
             pass
+        if not self._stop_event.wait(0.4):
+            try:
+                self.collect_medium_once()
+            except Exception:
+                pass
         while not self._stop_event.is_set():
             self._medium_refresh_event.wait(timeout=self.medium_interval)
             self._medium_refresh_event.clear()
