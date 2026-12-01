@@ -2015,6 +2015,10 @@ DASHBOARD_HTML = """<!doctype html>
       padding: 14px;
       display: flex;
       flex-direction: column;
+      scroll-margin-top: 16px;
+    }
+    .card:target {
+      border-color: var(--cyan);
     }
     .col-3 { grid-column: span 3; }
     .col-4 { grid-column: span 4; }
@@ -2311,7 +2315,7 @@ DASHBOARD_HTML = """<!doctype html>
         <div class="core-grid" id="core-grid"></div>
       </section>
 
-      <section class="card col-3">
+      <section class="card col-3" id="gpu">
         <div class="card-head">
           <span class="card-title">GPU</span>
           <span class="card-sub mono truncate" id="gpu-name">--</span>
@@ -2330,7 +2334,7 @@ DASHBOARD_HTML = """<!doctype html>
         </div>
       </section>
 
-      <section class="card col-3">
+      <section class="card col-3" id="ram">
         <div class="card-head">
           <span class="card-title">Unified Memory &amp; Swap</span>
           <span class="pill mono pill-ok" id="mem-pressure">Normal</span>
@@ -2349,10 +2353,10 @@ DASHBOARD_HTML = """<!doctype html>
           <div class="seg seg-comp" id="bar-mem-comp" style="width:0%"></div>
         </div>
         <div class="kv-list">
-          <div class="kv"><span class="kv-label"><span class="swatch" style="background:var(--cyan)"></span>Active</span><span class="kv-val mono" id="mem-active">--G</span></div>
+          <div class="kv"><span class="kv-label"><span class="swatch" style="background:var(--cyan)"></span>App</span><span class="kv-val mono" id="mem-app">--G</span></div>
           <div class="kv"><span class="kv-label"><span class="swatch" style="background:var(--amber)"></span>Wired</span><span class="kv-val mono" id="mem-wired">--G</span></div>
           <div class="kv"><span class="kv-label"><span class="swatch" style="background:var(--violet)"></span>Compressed</span><span class="kv-val mono" id="mem-comp">--G</span></div>
-          <div class="kv"><span class="kv-label"><span class="swatch" style="background:var(--green)"></span>Cached/Inact</span><span class="kv-val mono" id="mem-inact">--G</span></div>
+          <div class="kv"><span class="kv-label"><span class="swatch" style="background:var(--green)"></span>Free</span><span class="kv-val mono" id="mem-free">--G</span></div>
         </div>
         <div class="sub-block">
           <div class="sub-head">
@@ -2363,7 +2367,7 @@ DASHBOARD_HTML = """<!doctype html>
         </div>
       </section>
 
-      <section class="card col-3">
+      <section class="card col-3" id="network">
         <div class="card-head">
           <span class="card-title">Network</span>
           <span class="pill mono" id="vpn-badge">VPN: DOWN</span>
@@ -2389,7 +2393,7 @@ DASHBOARD_HTML = """<!doctype html>
         </div>
       </section>
 
-      <section class="card col-4">
+      <section class="card col-4" id="battery">
         <div class="card-head">
           <span class="card-title" id="pwr-card-title">Battery &amp; Sensors</span>
           <span class="pill mono" id="batt-badge">--</span>
@@ -2400,10 +2404,10 @@ DASHBOARD_HTML = """<!doctype html>
         </div>
         <div class="bar-track"><div class="seg seg-batt" id="bar-batt" style="width:0%"></div></div>
         <div class="kv-list">
-          <div class="kv"><span class="kv-label" id="pwr-k1">Health / Cyc</span><span class="kv-val mono" id="batt-health">--</span></div>
-          <div class="kv"><span class="kv-label" id="pwr-k2">Temp / Volt</span><span class="kv-val mono" id="batt-temp-v">--</span></div>
-          <div class="kv"><span class="kv-label" id="pwr-k3">Battery Flow</span><span class="kv-val mono" id="batt-watts">--</span></div>
-          <div class="kv"><span class="kv-label" id="pwr-k4">System / AC</span><span class="kv-val mono" id="batt-sys-watts">--</span></div>
+          <div class="kv"><span class="kv-label" id="pwr-k1">Capacity</span><span class="kv-val mono" id="batt-cap">--</span></div>
+          <div class="kv"><span class="kv-label" id="pwr-k2">Cycles / Temp</span><span class="kv-val mono" id="batt-temp-v">--</span></div>
+          <div class="kv"><span class="kv-label" id="pwr-k3">Power Flow</span><span class="kv-val mono" id="batt-watts">--</span></div>
+          <div class="kv"><span class="kv-label" id="pwr-k4">Adapter</span><span class="kv-val mono" id="batt-adp">--</span></div>
         </div>
       </section>
 
@@ -3038,22 +3042,23 @@ DASHBOARD_HTML = """<!doctype html>
         var freePct = Math.max(0, 100 - ramPct);
         pushRing(rings.ram, ramPct);
         renderSpark("spark-ram", [{ values: rings.ram, color: ramPct >= 90 ? "#ef4444" : (ramPct >= 75 ? "#f59e0b" : "#38bdf8") }], 100);
-        var pLabel = String(mem.pressure || "Normal");
+        var pLabel = String(mem.pressure_level || mem.pressure || "Normal");
+        var pPct = Number(mem.pressure_pct || 0);
         var pBadge = el("mem-pressure");
         pBadge.className = "pill mono";
-        pBadge.textContent = pLabel.toUpperCase();
+        pBadge.textContent = pLabel.toUpperCase() + " (" + pPct.toFixed(0) + "%)";
         if (pLabel === "Critical") pBadge.classList.add("pill-crimson");
         else if (pLabel === "Warn") pBadge.classList.add("pill-amber");
         else pBadge.classList.add("pill-ok");
 
-        el("mem-used").textContent = ramPct.toFixed(1) + "% · " + fmtGiB(mem.used || 0);
-        el("mem-avail").textContent = fmtGiB(mem.available || 0) + " free / " + fmtGiB(totalMem);
-        el("mem-bar-used-lbl").textContent = "Used " + ramPct.toFixed(1) + "% (" + fmtGiB(mem.used || 0) + ")";
-        el("mem-bar-free-lbl").textContent = "Free " + freePct.toFixed(1) + "% (" + fmtGiB(mem.available || 0) + ")";
-        el("mem-active").textContent = fmtGiB(mem.active || 0);
-        el("mem-wired").textContent = fmtGiB(mem.wired || 0);
-        el("mem-comp").textContent = fmtGiB(mem.compressed || 0);
-        el("mem-inact").textContent = fmtGiB(mem.inactive || 0);
+        el("mem-used").textContent = ramPct.toFixed(1) + "% · " + Number(mem.used_gb || 0).toFixed(2) + "G";
+        el("mem-avail").textContent = Number(mem.free_gb || 0).toFixed(2) + "G free / " + fmtGiB(totalMem);
+        el("mem-bar-used-lbl").textContent = "Used " + ramPct.toFixed(1) + "% (" + Number(mem.used_gb || 0).toFixed(2) + "G)";
+        el("mem-bar-free-lbl").textContent = "Free " + freePct.toFixed(1) + "% (" + Number(mem.free_gb || 0).toFixed(2) + "G)";
+        el("mem-app").textContent = Number(mem.app_gb || 0).toFixed(2) + "G";
+        el("mem-wired").textContent = Number(mem.wired_gb || 0).toFixed(2) + "G";
+        el("mem-comp").textContent = Number(mem.compressed_gb || 0).toFixed(2) + "G";
+        el("mem-free").textContent = Number(mem.free_gb || 0).toFixed(2) + "G";
         var usedSolidPct = clampPct(((mem.used || 0) / totalMem) * 100);
         var compPct = clampPct(Math.min(usedSolidPct, ((mem.compressed || 0) / totalMem) * 100));
         el("bar-mem-used").style.width = Math.max(0, usedSolidPct - compPct).toFixed(1) + "%";
@@ -3104,32 +3109,41 @@ DASHBOARD_HTML = """<!doctype html>
           battBadge.textContent = "AC ONLY";
           battBadge.classList.add("pill-ok");
           el("pwr-k1").textContent = "Thermal / Fan";
-          el("batt-health").textContent = therm + " · " + String(sensors.fan || "Fanless");
+          el("batt-cap").textContent = therm + " · " + String(sensors.fan || "Fanless");
           el("pwr-k2").textContent = "Assertions";
           el("batt-temp-v").textContent = String(sensors.assertion_count || 0);
           el("pwr-k3").textContent = "Caffeinate";
           el("batt-watts").textContent = sensors.caffeinate_active ? "Active" : "Off";
           el("pwr-k4").textContent = "Idle Sleep";
-          el("batt-sys-watts").textContent = sensors.prevent_idle_sleep ? "Prevented" : "Allowed";
+          el("batt-adp").textContent = sensors.prevent_idle_sleep ? "Prevented" : "Allowed";
         } else {
           el("pwr-card-title").textContent = "Battery & Sensors";
           var bPct = clampPct(batt.percent);
-          var stateLbl = String(batt.state_label || "Discharging");
-          el("batt-pct").textContent = bPct.toFixed(0) + "%";
-          el("batt-source").textContent = (batt.power_source || "Battery") + " · " + String(batt.time_remaining_text || "--");
+          var pw = Number(batt.power_w != null ? batt.power_w : (batt.watts || 0));
+          var pwBadge = Math.abs(pw) < 0.05 ? "0.0W" : (pw > 0 ? "+" + pw.toFixed(1) + "W" : pw.toFixed(1) + "W");
+          var stateLbl = String(batt.status || batt.state_label || "Discharging");
+          el("batt-pct").textContent = bPct.toFixed(0) + "% (" + pwBadge + ")";
+          el("batt-source").textContent = String(batt.source || "Battery") + " · " + String(batt.time_remaining || "--");
           el("bar-batt").style.width = bPct.toFixed(1) + "%";
-          battBadge.textContent = stateLbl.toUpperCase();
-          if (batt.state === "hold_ac") battBadge.classList.add("pill-amber");
-          else if (batt.charging || batt.plugged_in) battBadge.classList.add("pill-ok");
+          battBadge.textContent = stateLbl.toUpperCase() + " · " + pwBadge;
+          if (pw > 0.05 || batt.charging) battBadge.classList.add("pill-ok");
+          else if (pw < -0.05) battBadge.classList.add("pill-crimson");
+          else if (batt.state === "hold_ac") battBadge.classList.add("pill-amber");
+          else battBadge.classList.add("pill-ok");
+
+          el("pwr-k1").textContent = "Capacity";
           var bHealth = batt.health_pct != null ? batt.health_pct : batt.health_percent;
-          el("batt-health").textContent = (bHealth != null ? Number(bHealth).toFixed(0) + "%" : "--") + " · " + (batt.cycle_count != null ? String(batt.cycle_count) + "c" : "--");
-          var tempStr = batt.temperature_c != null ? Number(batt.temperature_c).toFixed(1) + "°C" : "--°C";
-          var voltStr = batt.voltage_v ? Number(batt.voltage_v).toFixed(2) + "V" : "--V";
-          el("batt-temp-v").textContent = tempStr + " · " + voltStr;
-          el("batt-watts").textContent = batt.watts != null ? Number(batt.watts).toFixed(1) + "W" : "--";
-          var sysW = batt.system_watts != null ? Number(batt.system_watts).toFixed(1) + "W" : "--";
-          var adpW = batt.adapter_watts ? String(batt.adapter_watts) + "W AC" : "0W AC";
-          el("batt-sys-watts").textContent = sysW + " · " + adpW;
+          var capTxt = (batt.max_capacity_mah != null ? String(batt.max_capacity_mah) : "--") + "/" + (batt.design_capacity_mah != null ? String(batt.design_capacity_mah) : "--") + "mAh";
+          el("batt-cap").textContent = capTxt + " (" + (bHealth != null ? Number(bHealth).toFixed(0) + "%" : "--") + ")";
+          el("pwr-k2").textContent = "Cycles / Temp";
+          var tempStr = batt.temp_c != null ? Number(batt.temp_c).toFixed(1) + "°C/" + Number(batt.temp_f).toFixed(0) + "°F" : "N/A";
+          el("batt-temp-v").textContent = (batt.cycle_count != null ? String(batt.cycle_count) + "c" : "--") + " · " + tempStr;
+          el("pwr-k3").textContent = "Power Flow";
+          var pwLong = Math.abs(pw) < 0.005 ? "0.00W" : (pw > 0 ? "+" + pw.toFixed(2) + "W" : pw.toFixed(2) + "W");
+          el("batt-watts").textContent = pwLong + " · " + String(batt.current_ma || 0) + "mA · " + Number(batt.voltage_v || 0).toFixed(2) + "V";
+          el("pwr-k4").textContent = "Adapter";
+          var adp = batt.adapter || {};
+          el("batt-adp").textContent = Number(adp.power_w || 0).toFixed(1) + "/" + String(adp.watts_max || 0) + "W · " + Number(adp.voltage_v || 0).toFixed(1) + "V · " + String(adp.current_ma || 0) + "mA";
         }
 
         var btList = data.bluetooth || [];
