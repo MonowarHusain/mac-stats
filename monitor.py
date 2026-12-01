@@ -3377,6 +3377,20 @@ class MacStatsApp(rumps.App):
         self.swap_item = rumps.MenuItem("Swap: --G / --G", callback=None)
         self.disk_item = rumps.MenuItem("Disk /: -- / -- GB", callback=None)
         self.net_item = rumps.MenuItem("Net: --", callback=None)
+        self.net_sub_hist = rumps.MenuItem("▁▁▁▁▁▁▁▁  ↓ 0.0 KB/s · ↑ 0.0 KB/s", callback=None)
+        self.net_sub_totals = rumps.MenuItem("Total Down: 0.00 GB | Total Up: 0.00 GB", callback=None)
+        self.net_sub_iface = rumps.MenuItem("Interface: -- · --", callback=None)
+        self.net_sub_ip = rumps.MenuItem("Local IP: -- · VPN: --", callback=None)
+        self.net_sub_chart = rumps.MenuItem("Open Network Charts ↗", callback=self._make_open_section("network"))
+        for sub_item in (
+            self.net_sub_hist,
+            self.net_sub_totals,
+            self.net_sub_iface,
+            self.net_sub_ip,
+            rumps.separator,
+            self.net_sub_chart,
+        ):
+            self.net_item.add(sub_item)
         self.batt_item = rumps.MenuItem("Battery: --", callback=None)
         self.batt_sub_hist = rumps.MenuItem("History: ▁▁▁▁▁▁▁▁ --%", callback=None)
         self.batt_sub_source = rumps.MenuItem("Source: -- · Time: --", callback=None)
@@ -3730,10 +3744,33 @@ class MacStatsApp(rumps.App):
 
         net = snap.get("network") or {}
         vpn_txt = "VPN On" if net.get("vpn_active") else "VPN Off"
+        rx_kb = float(net.get("rx_kb_s") or 0.0)
+        tx_kb = float(net.get("tx_kb_s") or 0.0)
+        rx_str = f"{rx_kb / 1024.0:.2f} MB/s" if rx_kb >= 1024.0 else f"{rx_kb:.1f} KB/s"
+        tx_str = f"{tx_kb / 1024.0:.2f} MB/s" if tx_kb >= 1024.0 else f"{tx_kb:.1f} KB/s"
         self._set_item_title(
             self.net_item,
-            f"Net: ↓ {net.get('rx_kb_s', 0.0):.1f} · ↑ {net.get('tx_kb_s', 0.0):.1f} KB/s · "
-            f"{net.get('lan_ip', 'Offline')} · {vpn_txt}",
+            f"Net: ↓ {rx_str} · ↑ {tx_str} · {net.get('lan_ip', 'Offline')} · {vpn_txt}",
+        )
+        n_hist = sparkline((snap.get("roll_history") or {}).get("net_down_kbs") or [rx_kb], 0.0)
+        self._set_item_title(self.net_sub_hist, f"{n_hist}  ↓ {rx_str} · ↑ {tx_str}")
+        tot_down_gb = float(net.get("session_rx_bytes") or 0) / (1024 ** 3)
+        tot_up_gb = float(net.get("session_tx_bytes") or 0) / (1024 ** 3)
+        self._set_item_title(
+            self.net_sub_totals,
+            f"Total Down: {tot_down_gb:.3f} GB | Total Up: {tot_up_gb:.3f} GB",
+        )
+        iface = net.get("primary_interface") or "--"
+        iface_state = "UP" if net.get("lan_ip") not in (None, "", "Offline") else "DOWN"
+        self._set_item_title(self.net_sub_iface, f"Interface ({iface}) · {iface_state}")
+        vpn_detail = (
+            f"UP ({','.join(net.get('vpn_interfaces') or [])})"
+            if net.get("vpn_active")
+            else "DOWN"
+        )
+        self._set_item_title(
+            self.net_sub_ip,
+            f"Local IP: {net.get('lan_ip', 'Offline')} · VPN: {vpn_detail}",
         )
 
         batt = snap["battery"]
