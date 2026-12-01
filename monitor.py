@@ -3357,6 +3357,23 @@ class MacStatsApp(rumps.App):
         self.load_item = rumps.MenuItem("Load: -- · -- · --", callback=None)
         self.gpu_item = rumps.MenuItem("GPU: --", callback=None)
         self.ram_item = rumps.MenuItem("RAM: --G / --G (--%)", callback=None)
+        self.ram_sub_hist = rumps.MenuItem("▁▁▁▁▁▁▁▁  Pressure: -- (--%)", callback=None)
+        self.ram_sub_used = rumps.MenuItem("Used: -- GB (--%) | Free: -- GB", callback=None)
+        self.ram_sub_split = rumps.MenuItem("App: --G | Wired: --G | Comp: --G | Swap: --M", callback=None)
+        self.ram_sub_procs_hdr = rumps.MenuItem("Top RAM Processes", callback=None)
+        self.ram_sub_procs = [rumps.MenuItem("  --", callback=None) for _ in range(self.MAX_PROC_SLOTS)]
+        self.ram_sub_chart = rumps.MenuItem("Open RAM Charts ↗", callback=self._make_open_section("ram"))
+        for sub_item in (
+            self.ram_sub_hist,
+            self.ram_sub_used,
+            self.ram_sub_split,
+            rumps.separator,
+            self.ram_sub_procs_hdr,
+            *self.ram_sub_procs,
+            rumps.separator,
+            self.ram_sub_chart,
+        ):
+            self.ram_item.add(sub_item)
         self.swap_item = rumps.MenuItem("Swap: --G / --G", callback=None)
         self.disk_item = rumps.MenuItem("Disk /: -- / -- GB", callback=None)
         self.net_item = rumps.MenuItem("Net: --", callback=None)
@@ -3670,13 +3687,33 @@ class MacStatsApp(rumps.App):
 
         mem = snap["memory"]
         ram_pct = float(mem.get("used_pct") if mem.get("used_pct") is not None else mem.get("used_percent", 0.0))
-        used_gb = mem["used"] / (1024 ** 3)
+        used_gb = float(mem.get("used_gb") if mem.get("used_gb") is not None else (mem["used"] / (1024 ** 3)))
         total_gb = mem["total"] / (1024 ** 3)
-        avail_gb = mem["available"] / (1024 ** 3)
+        avail_gb = float(mem.get("free_gb") if mem.get("free_gb") is not None else (mem["available"] / (1024 ** 3)))
+        p_lvl = mem.get("pressure_level") or mem.get("pressure") or "Normal"
+        p_pct = float(mem.get("pressure_pct") or 0.0)
         self._set_item_title(
             self.ram_item,
-            f"RAM: {used_gb:.1f} / {total_gb:.1f} GB ({ram_pct:.0f}%) · Pressure: {mem.get('pressure', 'Normal')}",
+            f"RAM: {used_gb:.1f} / {total_gb:.1f} GB ({ram_pct:.0f}%) · Pressure: {p_lvl}",
         )
+        r_hist = sparkline((snap.get("roll_history") or {}).get("ram_pct") or [ram_pct], 0.0, 100.0)
+        self._set_item_title(self.ram_sub_hist, f"{r_hist}  Pressure: {p_lvl} ({p_pct:.0f}%)")
+        self._set_item_title(
+            self.ram_sub_used,
+            f"Used: {used_gb:.2f} GB ({ram_pct:.0f}%) | Free: {avail_gb:.2f} GB",
+        )
+        self._set_item_title(
+            self.ram_sub_split,
+            f"App: {mem.get('app_gb', 0.0):.2f}G | Wired: {mem.get('wired_gb', 0.0):.2f}G | "
+            f"Comp: {mem.get('compressed_gb', 0.0):.2f}G | Swap: {mem.get('swap_mb', 0.0):.0f}M",
+        )
+        top5_ram = snap["processes"]["by_ram"][: self.MAX_PROC_SLOTS]
+        for idx, sub_p in enumerate(self.ram_sub_procs):
+            if idx < len(top5_ram):
+                proc = top5_ram[idx]
+                self._set_item_title(sub_p, f"  {proc['name'][:26]} — {_fmt_mem_compact(proc['rss'])}")
+            else:
+                self._set_item_title(sub_p, "  --")
         self._set_item_title(
             self.swap_item,
             f"Swap: {_fmt_gb(mem['swap_used'])} / {_fmt_gb(mem['swap_total'])} · Free {avail_gb:.1f} GB",
