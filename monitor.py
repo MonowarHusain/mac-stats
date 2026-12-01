@@ -209,11 +209,11 @@ def collect_memory_pressure() -> Tuple[str, int]:
 
 
 def collect_memory() -> Dict[str, Any]:
-    """Collect honest macOS RAM (available, active, wired, compressed, inactive), pressure, and Swap."""
+    """Collect honest macOS RAM (App, Wired, Compressed, Free GB), pressure %, and Swap."""
     vm = psutil.virtual_memory()
     swap = psutil.swap_memory()
     compressed = _read_compressed_bytes()
-    pressure_label, pressure_level = collect_memory_pressure()
+    pressure_label, pressure_raw = collect_memory_pressure()
     total = int(vm.total)
     available = int(vm.available)
     used_honest = max(0, total - available)
@@ -222,20 +222,50 @@ def collect_memory() -> Dict[str, Any]:
     inactive = int(getattr(vm, "inactive", 0))
     used_pct = round(((total - available) / total) * 100.0, 1) if total > 0 else 0.0
 
+    gb_div = 1024 ** 3
+    app_bytes = max(0, used_honest - wired - compressed) if (wired + compressed) <= used_honest else active
+    app_gb = round(app_bytes / gb_div, 2)
+    wired_gb = round(wired / gb_div, 2)
+    compressed_gb = round(compressed / gb_div, 2)
+    free_gb = round(available / gb_div, 2)
+    used_gb = round(used_honest / gb_div, 2)
+    swap_mb = round(float(swap.used) / (1024 ** 2), 1)
+
+    if total > 0:
+        free_ratio = max(0.0, min(1.0, available / float(total)))
+        comp_ratio = max(0.0, min(1.0, compressed / float(total)))
+    else:
+        free_ratio, comp_ratio = 1.0, 0.0
+    raw_ratio = min(1.0, max(0.0, 0.55 * (1.0 - free_ratio) + 0.45 * comp_ratio))
+    if pressure_raw >= 4:
+        pressure_pct = round(max(85.0, min(100.0, 85.0 + raw_ratio * 15.0)), 1)
+    elif pressure_raw >= 2:
+        pressure_pct = round(max(60.0, min(84.0, 60.0 + raw_ratio * 24.0)), 1)
+    else:
+        pressure_pct = round(min(59.0, max(5.0, raw_ratio * 65.0)), 1)
+
     return {
         "total": total,
         "available": available,
         "used": used_honest,
         "used_pct": used_pct,
         "used_percent": used_pct,
+        "used_gb": used_gb,
+        "free_gb": free_gb,
+        "app_gb": app_gb,
+        "wired_gb": wired_gb,
+        "compressed_gb": compressed_gb,
         "active": active,
         "wired": wired,
         "compressed": compressed,
         "inactive": inactive,
         "pressure": pressure_label,
-        "pressure_level": pressure_level,
+        "pressure_level": pressure_label,
+        "pressure_raw": pressure_raw,
+        "pressure_pct": pressure_pct,
         "swap_used": int(swap.used),
         "swap_total": int(swap.total),
+        "swap_mb": swap_mb,
         "swap_percent": round(float(swap.percent), 1),
         "swap_sin_bytes": int(swap.sin),
         "swap_sout_bytes": int(swap.sout),
