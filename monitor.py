@@ -63,6 +63,8 @@ HISTORY_DB = LOCK_DIR / "history.db"
 HISTORY_RETENTION_DAYS = 365
 LAUNCH_AGENT_LABEL = "com.imono.mac-stats"
 LAUNCH_AGENT_PLIST = Path.home() / "Library" / "LaunchAgents" / f"{LAUNCH_AGENT_LABEL}.plist"
+ALLOWED_REFRESH_SECS = (1.5, 2.0, 3.0, 5.0)
+ALERT_COOLDOWN_SEC = 300.0
 DEFAULT_TIMEZONES = ["Asia/Dhaka", "America/New_York", "Europe/London", "UTC"]
 THERMAL_LABELS = {0: "Nominal", 1: "Fair", 2: "Serious", 3: "Critical"}
 THERMAL_RANK = {label: rank for rank, label in THERMAL_LABELS.items()}
@@ -640,13 +642,114 @@ def default_config() -> Dict[str, Any]:
     """Return default user configuration for mac-stats."""
     return {
         "timezones": list(DEFAULT_TIMEZONES),
+        "refresh_sec": 1.5,
         "pill": {
             "cpu": True,
-            "ram": True,
-            "battery": True,
             "gpu": False,
+            "ram": True,
+            "net": False,
+            "bat": True,
+            "clock": False,
+        },
+        "alerts": {
+            "enabled": True,
+            "cpu_threshold": 85,
+            "ram_threshold": 85,
+            "battery_low": 20,
         },
     }
+
+
+def _normalize_pill_dict(raw_pill: Dict[str, Any], base_pill: Dict[str, bool]) -> Dict[str, bool]:
+    out = dict(base_pill)
+    for k, v in raw_pill.items():
+        norm_k = "bat" if k == "battery" else k
+        if norm_k in out and isinstance(v, bool):
+            out[norm_k] = v
+    return out
+
+
+def validate_and_merge_config(current_cfg: Dict[str, Any], patch: Any) -> Dict[str, Any]:
+    """Validate incoming config patch strictly and merge with current config."""
+    if not isinstance(patch, dict):
+        raise ValueError("Config payload must be a JSON object")
+
+    merged = json.loads(json.dumps(current_cfg))
+    allowed_top = {"pill", "refresh_sec", "timezones", "alerts"}
+    unknown = set(patch.keys()) - allowed_top
+    if unknown:
+        raise ValueError(f"Unsupported config field(s): {', '.join(sorted(unknown))}")
+
+    if "pill" in patch:
+        raw_pill = patch["pill"]
+        if not isinstance(raw_pill, dict):
+            raise ValueError("'pill' must be an object")
+        valid_pill_keys = {"cpu", "gpu", "ram", "net", "bat", "battery", "clock"}
+        for k, v in raw_pill.items():
+            if k not in valid_pill_keys:
+                raise ValueError(f"Unsupported pill key: {k}")
+            if not isinstance(v, bool):
+                raise ValueError(f"Pill toggle '{k}' must be boolean")
+        merged["pill"] = _normalize_pill_dict(raw_pill, merged.get("pill") or default_config()["pill"])
+
+    if "refresh_sec" in patch:
+        val = patch["refresh_sec"]
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            raise ValueError("'refresh_sec' must be numeric")
+        fval = round(float(val), 1)
+        if fval not in ALLOWED_REFRESH_SECS:
+            raise ValueError(f"'refresh_sec' must be one of {ALLOWED_REFRESH_SECS}")
+        merged["refresh_sec"] = fval
+
+    if "timezones" in patch:
+        tzs = patch["timezones"]
+        if not isinstance(tzs, list) or not tzs:
+            raise ValueError("'timezones' must be a non-empty list of IANA zones")
+        if len(tzs) > 8:
+            raise ValueError("Maximum 8 timezones allowed")
+        cleaned: List[str] = []
+        seen_tz: set = set()
+        for item in tzs:
+            if not isinstance(item, str) or not item.strip():
+                raise ValueError("Each timezone must be a non-empty string")
+            tz_name = item.strip()
+            try:
+                ZoneInfo(tz_name)
+            except (ZoneInfoNotFoundError, ValueError):
+                raise ValueError(f"Invalid IANA timezone: {tz_name}")
+            if tz_name not in seen_tz:
+                seen_tz.add(tz_name)
+                cleaned.append(tz_name)
+        merged["timezones"] = cleaned
+
+    if "alerts" in patch:
+        raw_alerts = patch["alerts"]
+        if not isinstance(raw_alerts, dict):
+            raise ValueError("'alerts' must be an object")
+        alerts = dict(merged.get("alerts") or default_config()["alerts"])
+        if "enabled" in raw_alerts:
+            if not isinstance(raw_alerts["enabled"], bool):
+                raise ValueError("'alerts.enabled' must be boolean")
+            alerts["enabled"] = raw_alerts["enabled"]
+        for key, lo, hi in (
+            ("cpu_threshold", 10, 100),
+            ("ram_threshold", 10, 100),
+            ("battery_low", 5, 90),
+        ):
+            if key in raw_alerts:
+                num = raw_alerts[key]
+                if isinstance(num, bool) or not isinstance(num, (int, float)):
+                    raise ValueError(f"'alerts.{key}' must be numeric")
+                inum = int(round(num))
+                if not (lo <= inum <= hi):
+                    raise ValueError(f"'alerts.{key}' must be between {lo} and {hi}")
+                alerts[key] = inum
+        unknown_a = set(raw_alerts.keys()) - {"enabled", "cpu_threshold", "ram_threshold", "battery_low"}
+        if unknown_a:
+            raise ValueError(f"Unsupported alert field(s): {', '.join(sorted(unknown_a))}")
+        merged["alerts"] = alerts
+
+    return merged
 
 
 def load_config(config_path: Path = CONFIG_FILE) -> Dict[str, Any]:
@@ -657,13 +760,33 @@ def load_config(config_path: Path = CONFIG_FILE) -> Dict[str, Any]:
             raw = json.loads(config_path.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
                 tzs = raw.get("timezones")
-                if isinstance(tzs, list) and all(isinstance(t, str) and t.strip() for t in tzs):
-                    cfg["timezones"] = [t.strip() for t in tzs[:8]]
+                if isinstance(tzs, list) and tzs:
+                    valid_tzs: List[str] = []
+                    for t in tzs[:8]:
+                        if isinstance(t, str) and t.strip():
+                            try:
+                                ZoneInfo(t.strip())
+                                valid_tzs.append(t.strip())
+                            except (ZoneInfoNotFoundError, ValueError):
+                                continue
+                    if valid_tzs:
+                        cfg["timezones"] = valid_tzs
                 pill = raw.get("pill")
                 if isinstance(pill, dict):
-                    for key in ("cpu", "ram", "battery", "gpu"):
-                        if isinstance(pill.get(key), bool):
-                            cfg["pill"][key] = pill[key]
+                    cfg["pill"] = _normalize_pill_dict(pill, cfg["pill"])
+                ref = raw.get("refresh_sec")
+                if not isinstance(ref, bool) and isinstance(ref, (int, float)):
+                    fref = round(float(ref), 1)
+                    if fref in ALLOWED_REFRESH_SECS:
+                        cfg["refresh_sec"] = fref
+                alerts = raw.get("alerts")
+                if isinstance(alerts, dict):
+                    if isinstance(alerts.get("enabled"), bool):
+                        cfg["alerts"]["enabled"] = alerts["enabled"]
+                    for k, lo, hi in (("cpu_threshold", 10, 100), ("ram_threshold", 10, 100), ("battery_low", 5, 90)):
+                        v = alerts.get(k)
+                        if not isinstance(v, bool) and isinstance(v, (int, float)) and lo <= int(round(v)) <= hi:
+                            cfg["alerts"][k] = int(round(v))
     except Exception:
         pass
     return cfg
@@ -1157,6 +1280,59 @@ class HistoryStore:
             return list(self._cached_history[-days:])
 
 
+class AlertManager:
+    """Evaluate threshold alerts with a 5-minute per-alert cooldown."""
+
+    def __init__(self, cooldown_sec: float = ALERT_COOLDOWN_SEC) -> None:
+        self.cooldown_sec = cooldown_sec
+        self._last_fired: Dict[str, float] = {}
+
+    def evaluate(
+        self,
+        snapshot: Dict[str, Any],
+        config: Dict[str, Any],
+        now_mono: Optional[float] = None,
+    ) -> List[Tuple[str, str, str]]:
+        """Return triggered (key, subtitle, message) alerts respecting cooldown."""
+        alerts_cfg = (config or {}).get("alerts") or {}
+        if not alerts_cfg.get("enabled", True):
+            return []
+
+        now = time.monotonic() if now_mono is None else now_mono
+        fired: List[Tuple[str, str, str]] = []
+
+        def _can_fire(key: str) -> bool:
+            prev = self._last_fired.get(key)
+            if prev is None or (now - prev) >= self.cooldown_sec:
+                self._last_fired[key] = now
+                return True
+            return False
+
+        cpu_pct = float((snapshot.get("cpu") or {}).get("total_percent") or 0.0)
+        cpu_thresh = float(alerts_cfg.get("cpu_threshold", 85))
+        if cpu_pct >= cpu_thresh and _can_fire("cpu_high"):
+            fired.append(("cpu_high", "High CPU Usage", f"CPU reached {cpu_pct:.1f}% (threshold {cpu_thresh:.0f}%)."))
+
+        mem = snapshot.get("memory") or {}
+        ram_pct = float(mem.get("used_pct") if mem.get("used_pct") is not None else mem.get("used_percent") or 0.0)
+        ram_thresh = float(alerts_cfg.get("ram_threshold", 85))
+        if ram_pct >= ram_thresh and _can_fire("ram_high"):
+            fired.append(("ram_high", "High Memory Usage", f"RAM reached {ram_pct:.1f}% (threshold {ram_thresh:.0f}%)."))
+
+        batt = snapshot.get("battery") or {}
+        batt_low = float(alerts_cfg.get("battery_low", 20))
+        if (
+            batt.get("has_battery")
+            and not batt.get("plugged_in")
+            and batt.get("percent") is not None
+            and float(batt["percent"]) <= batt_low
+            and _can_fire("battery_low")
+        ):
+            fired.append(("battery_low", "Low Battery", f"Battery at {float(batt['percent']):.0f}% (threshold {batt_low:.0f}%)."))
+
+        return fired
+
+
 class TelemetryCollector:
     """Multi-tier background daemon collecting fast (2s), medium (10s), and slow (60s) telemetry."""
 
@@ -1407,6 +1583,7 @@ class TelemetryCollector:
                 "timestamp": time.time(),
                 "uptime_seconds": cpu_data["uptime_seconds"],
                 "spike_guarded": spike_guarded,
+                "config": self.get_config(),
                 "cpu": cpu_data,
                 "memory": mem_data,
                 "disk": disk_data,
@@ -1427,15 +1604,23 @@ class TelemetryCollector:
         with STATE_LOCK:
             return json.loads(json.dumps(self._config))
 
+    def update_config(self, patch: Dict[str, Any]) -> Dict[str, Any]:
+        """Validate, merge, persist config.json, and update live STATE immediately."""
+        with STATE_LOCK:
+            updated = validate_and_merge_config(self._config, patch)
+            self._config = updated
+            clocks = collect_world_clocks(updated.get("timezones"))
+            self._slow_data["clocks"] = clocks
+            if STATE:
+                STATE["config"] = json.loads(json.dumps(updated))
+                STATE["clocks"] = clocks
+        save_config(updated)
+        return updated
+
     def update_pill_config(self, key: str, enabled: bool) -> Dict[str, Any]:
         """Update a Menu Bar Pill toggle and persist config.json."""
-        with STATE_LOCK:
-            pill = dict(self._config.get("pill") or {})
-            pill[key] = bool(enabled)
-            self._config["pill"] = pill
-            cfg_copy = json.loads(json.dumps(self._config))
-        save_config(cfg_copy)
-        return cfg_copy
+        norm_key = "bat" if key == "battery" else key
+        return self.update_config({"pill": {norm_key: bool(enabled)}})
 
     def wait_ready(self, timeout: float = 2.0) -> bool:
         """Wait for the first background sample to finish."""
@@ -2885,6 +3070,35 @@ class StatsRequestHandler(BaseHTTPRequestHandler):
                 b'{"ok":true}',
             )
             return
+        if path == "/api/config":
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+            except ValueError:
+                self._send_bytes(HTTPStatus.BAD_REQUEST, "application/json; charset=utf-8", b'{"error":"Invalid Content-Length"}')
+                return
+            if length <= 0 or length > 16384:
+                self._send_bytes(HTTPStatus.BAD_REQUEST, "application/json; charset=utf-8", b'{"error":"Invalid payload size"}')
+                return
+            raw_body = self.rfile.read(length)
+            try:
+                patch = json.loads(raw_body.decode("utf-8"))
+                updated = self.server.collector.update_config(patch)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                self._send_bytes(HTTPStatus.BAD_REQUEST, "application/json; charset=utf-8", b'{"error":"Invalid JSON"}')
+                return
+            except ValueError as exc:
+                err = json.dumps({"error": str(exc)}).encode("utf-8")
+                self._send_bytes(HTTPStatus.BAD_REQUEST, "application/json; charset=utf-8", err)
+                return
+            resp = json.dumps(
+                {
+                    "ok": True,
+                    "config": updated,
+                    "clocks": collect_world_clocks(updated.get("timezones")),
+                }
+            ).encode("utf-8")
+            self._send_bytes(HTTPStatus.OK, "application/json; charset=utf-8", resp)
+            return
         self._send_bytes(
             HTTPStatus.NOT_FOUND,
             "application/json; charset=utf-8",
@@ -2929,6 +3143,7 @@ class MacStatsApp(rumps.App):
         self.server = server
         self.guard = guard
         self.port = server.port
+        self.alert_manager = AlertManager()
 
         self.cpu_item = rumps.MenuItem("CPU: --%", callback=None)
         self.load_item = rumps.MenuItem("Load: -- · -- · --", callback=None)
@@ -3053,7 +3268,7 @@ class MacStatsApp(rumps.App):
             mem = snap["memory"]
             ram_pct = mem.get("used_pct") if mem.get("used_pct") is not None else mem.get("used_percent", 0.0)
             parts.append(f"{_fmt_gb(int(mem['used']))} ({round(float(ram_pct))}%)")
-        if pill_cfg.get("battery", True):
+        if pill_cfg.get("bat", pill_cfg.get("battery", True)):
             batt = snap["battery"]
             if batt["present"] and batt["percent"] is not None:
                 parts.append(f"{round(float(batt['percent']))}%")
@@ -3075,7 +3290,7 @@ class MacStatsApp(rumps.App):
             else:
                 self._set_item_hidden(slot, True)
 
-    def _refresh_from_snapshot(self) -> None:
+    def _refresh_from_snapshot(self) -> Dict[str, Any]:
         with STATE_LOCK:
             snap = dict(STATE) if STATE else None
         if not snap:
@@ -3177,10 +3392,18 @@ class MacStatsApp(rumps.App):
         clocks = snap.get("clocks") or []
         clock_lines = [f"{c['label']}: {c['time_24']} ({c['abbr']})" for c in clocks[: self.MAX_CLOCK_SLOTS]]
         self._update_slot_list(self.clock_slots, clock_lines, "No timezones")
+        return snap
 
     def _on_tick(self, _sender: Any) -> None:
         with _autorelease_pool():
-            self._refresh_from_snapshot()
+            snap = self._refresh_from_snapshot()
+            if snap:
+                cfg = snap.get("config") or self.collector.get_config()
+                for _key, sub, msg in self.alert_manager.evaluate(snap, cfg):
+                    try:
+                        rumps.notification(APP_NAME, sub, msg)
+                    except Exception:
+                        pass
 
     def _open_dashboard(self, _sender: Any) -> None:
         webbrowser.open(f"http://{BIND_HOST}:{self.port}")
