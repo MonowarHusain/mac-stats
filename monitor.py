@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mac-stats v0.1 — Lightweight local telemetry for macOS."""
+"""mac-stats v1.0 — Lightweight local telemetry for macOS."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import os
 import plistlib
 import re
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -17,17 +18,20 @@ import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import psutil
 import rumps
 
 APP_NAME = "mac-stats"
-VERSION = "0.1.0"
+VERSION = "1.0.0"
 BIND_HOST = "127.0.0.1"
 BIND_PORT = 4598
 ALLOWED_HOSTS = {f"{BIND_HOST}:{BIND_PORT}", f"localhost:{BIND_PORT}"}
-COLLECT_INTERVAL_SEC = 2.0
+FAST_INTERVAL_SEC = 2.0
+SLOW_INTERVAL_SEC = 60.0
+SPIKE_GUARD_MAX_DT_SEC = 10.0
+MIN_DT_SEC = 0.5
 LOCK_DIR = Path.home() / ".mac-stats"
 LOCK_FILE = LOCK_DIR / "app.lock"
 
@@ -162,6 +166,7 @@ def collect_battery() -> Dict[str, Any]:
     if ps_batt is None and ioreg is None and not pmset["has_battery"]:
         return {
             "present": False,
+            "has_battery": False,
             "percent": None,
             "power_source": pmset["source"] or "AC",
             "plugged_in": True,
@@ -245,6 +250,7 @@ def collect_battery() -> Dict[str, Any]:
 
     return {
         "present": True,
+        "has_battery": True,
         "percent": percent,
         "power_source": "AC" if plugged_in else "Battery",
         "plugged_in": plugged_in,
@@ -289,6 +295,127 @@ def collect_top_processes(limit: int = 5) -> Dict[str, List[Dict[str, Any]]]:
     return {"by_cpu": by_cpu, "by_ram": by_ram}
 
 
+def collect_disk_raw() -> Dict[str, Any]:
+    """Collect root APFS volume capacity and cumulative disk I/O byte counters."""
+    usage = psutil.disk_usage("/")
+    total = int(usage.total)
+    free = int(usage.free)
+    used = max(0, total - free)
+    io_counters = psutil.disk_io_counters()
+    read_bytes = int(io_counters.read_bytes) if io_counters else 0
+    write_bytes = int(io_counters.write_bytes) if io_counters else 0
+    gb_div = 1000 ** 3
+    return {
+        "mount": "/",
+        "total": total,
+        "used": used,
+        "free": free,
+        "total_gb": round(total / gb_div, 1),
+        "used_gb": round(used / gb_div, 1),
+        "free_gb": round(free / gb_div, 1),
+        "used_percent": round((used / total) * 100.0, 1) if total > 0 else 0.0,
+        "read_bytes": read_bytes,
+        "write_bytes": write_bytes,
+    }
+
+
+def collect_network_raw() -> Dict[str, Any]:
+    """Collect physical en* counters, local LAN IP, and active utun* VPN status."""
+    per_nic = psutil.net_io_counters(pernic=True) or {}
+    if_stats = psutil.net_if_stats() or {}
+    if_addrs = psutil.net_if_addrs() or {}
+
+    bytes_sent = 0
+    bytes_recv = 0
+    active_en: List[str] = []
+    lan_ip: Optional[str] = None
+
+    for nic, counters in per_nic.items():
+        if not nic.startswith("en"):
+            continue
+        bytes_sent += int(counters.bytes_sent)
+        bytes_recv += int(counters.bytes_recv)
+        stats = if_stats.get(nic)
+        if stats and stats.isup:
+            active_en.append(nic)
+
+    # Prefer en0 for primary LAN IPv4, falling back to any active en* interface.
+    ordered_en = sorted(active_en, key=lambda n: (0 if n == "en0" else 1, n))
+    for nic in ordered_en:
+        for addr in if_addrs.get(nic, []):
+            if addr.family == socket.AF_INET and addr.address and not addr.address.startswith("127."):
+                lan_ip = addr.address
+                break
+        if lan_ip:
+            break
+
+    # macOS keeps idle utun0..3 up with fe80:: link-local addresses; check for routed tunnel IPs.
+    vpn_ifaces: List[str] = []
+    for nic, addrs in if_addrs.items():
+        if not nic.startswith("utun"):
+            continue
+        stats = if_stats.get(nic)
+        if not (stats and stats.isup):
+            continue
+        has_routed_ip = any(
+            (a.family == socket.AF_INET)
+            or (a.family == socket.AF_INET6 and not a.address.startswith("fe80:"))
+            for a in addrs
+        )
+        if has_routed_ip:
+            vpn_ifaces.append(nic)
+
+    return {
+        "bytes_sent": bytes_sent,
+        "bytes_recv": bytes_recv,
+        "lan_ip": lan_ip or "Offline",
+        "interfaces": sorted(active_en),
+        "vpn_active": bool(vpn_ifaces),
+        "vpn_interfaces": sorted(vpn_ifaces),
+    }
+
+
+def collect_listening_ports(limit: int = 30) -> List[Dict[str, Any]]:
+    """Parse lsof for active TCP LISTEN sockets without reading process cmdline."""
+    raw = _run_cmd(["lsof", "-iTCP", "-sTCP:LISTEN", "-n", "-P"], timeout=3.0)
+    if not raw:
+        return []
+    text = raw.decode("utf-8", errors="replace")
+    seen: set = set()
+    ports: List[Dict[str, Any]] = []
+    for line in text.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) < 9:
+            continue
+        cmd = parts[0].replace("\\x20", " ")
+        try:
+            pid = int(parts[1])
+        except ValueError:
+            continue
+        name_field = parts[-2] if parts[-1] == "(LISTEN)" else parts[-1]
+        if ":" not in name_field:
+            continue
+        host_part, port_str = name_field.rsplit(":", 1)
+        try:
+            port = int(port_str)
+        except ValueError:
+            continue
+        key = (pid, port)
+        if key in seen:
+            continue
+        seen.add(key)
+        ports.append(
+            {
+                "pid": pid,
+                "command": cmd,
+                "port": port,
+                "address": host_part.strip("[]") or "*",
+            }
+        )
+    ports.sort(key=lambda item: (item["port"], item["pid"]))
+    return ports[:limit]
+
+
 class SingleInstanceGuard:
     """Enforce a single running mac-stats process via fcntl.flock()."""
 
@@ -327,19 +454,32 @@ class SingleInstanceGuard:
 
 
 class TelemetryCollector:
-    """Background daemon thread collecting system metrics every 2 seconds."""
+    """Multi-tier background daemon collecting fast (2s) and slow (60s) telemetry."""
 
-    def __init__(self, interval: float = COLLECT_INTERVAL_SEC) -> None:
+    def __init__(
+        self,
+        interval: float = FAST_INTERVAL_SEC,
+        slow_interval: float = SLOW_INTERVAL_SEC,
+    ) -> None:
         self.interval = interval
+        self.slow_interval = slow_interval
         self._lock = threading.Lock()
         self._collect_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._ready_event = threading.Event()
+        self._slow_refresh_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
+        self._slow_thread: Optional[threading.Thread] = None
         self._snapshot: Dict[str, Any] = {}
+        self._slow_data: Dict[str, Any] = {"ports": []}
+
+        self._last_io_mono: Optional[float] = None
+        self._last_disk_rw: Optional[Tuple[int, int]] = None
+        self._last_net_io: Optional[Tuple[int, int]] = None
+        self._net_session_base: Optional[Tuple[int, int]] = None
 
     def _prime_counters(self) -> None:
-        """Prime psutil interval-less CPU counters so subsequent samples reflect deltas."""
+        """Prime psutil interval-less CPU counters and I/O baselines on worker thread."""
         psutil.cpu_times_percent(interval=None)
         psutil.cpu_percent(interval=None, percpu=True)
         for proc in psutil.process_iter(["pid", "name"]):
@@ -347,19 +487,108 @@ class TelemetryCollector:
                 proc.cpu_percent(interval=None)
             except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
                 continue
+        disk_raw = collect_disk_raw()
+        net_raw = collect_network_raw()
+        self._last_io_mono = time.monotonic()
+        self._last_disk_rw = (disk_raw["read_bytes"], disk_raw["write_bytes"])
+        self._last_net_io = (net_raw["bytes_sent"], net_raw["bytes_recv"])
+        self._net_session_base = self._last_net_io
+
+    def _compute_disk_and_net(self) -> Tuple[Dict[str, Any], Dict[str, Any], bool]:
+        """Compute disk and network rates with sleep/wake spike guard."""
+        now_mono = time.monotonic()
+        disk_raw = collect_disk_raw()
+        net_raw = collect_network_raw()
+
+        curr_disk = (disk_raw["read_bytes"], disk_raw["write_bytes"])
+        curr_net = (net_raw["bytes_sent"], net_raw["bytes_recv"])
+        if self._net_session_base is None:
+            self._net_session_base = curr_net
+
+        spike_guarded = False
+        read_mb_s = 0.0
+        write_mb_s = 0.0
+        tx_kb_s = 0.0
+        rx_kb_s = 0.0
+
+        if self._last_io_mono is not None and self._last_disk_rw is not None and self._last_net_io is not None:
+            raw_dt = now_mono - self._last_io_mono
+            if raw_dt > SPIKE_GUARD_MAX_DT_SEC:
+                # Discard rate samples across sleep/wake gaps to prevent false I/O spikes.
+                spike_guarded = True
+            else:
+                dt = max(raw_dt, MIN_DT_SEC)
+                d_read = max(0, curr_disk[0] - self._last_disk_rw[0])
+                d_write = max(0, curr_disk[1] - self._last_disk_rw[1])
+                d_tx = max(0, curr_net[0] - self._last_net_io[0])
+                d_rx = max(0, curr_net[1] - self._last_net_io[1])
+
+                read_mb_s = round((d_read / dt) / (1024 ** 2), 2)
+                write_mb_s = round((d_write / dt) / (1024 ** 2), 2)
+                tx_kb_s = round((d_tx / dt) / 1024.0, 1)
+                rx_kb_s = round((d_rx / dt) / 1024.0, 1)
+
+        self._last_io_mono = now_mono
+        self._last_disk_rw = curr_disk
+        self._last_net_io = curr_net
+
+        disk_out = {
+            **disk_raw,
+            "read_mb_s": read_mb_s,
+            "write_mb_s": write_mb_s,
+        }
+        session_tx = max(0, curr_net[0] - self._net_session_base[0])
+        session_rx = max(0, curr_net[1] - self._net_session_base[1])
+        net_out = {
+            "lan_ip": net_raw["lan_ip"],
+            "interfaces": net_raw["interfaces"],
+            "vpn_active": net_raw["vpn_active"],
+            "vpn_interfaces": net_raw["vpn_interfaces"],
+            "tx_kb_s": tx_kb_s,
+            "rx_kb_s": rx_kb_s,
+            "tx_mb_s": round(tx_kb_s / 1024.0, 2),
+            "rx_mb_s": round(rx_kb_s / 1024.0, 2),
+            "session_tx_bytes": session_tx,
+            "session_rx_bytes": session_rx,
+        }
+        return disk_out, net_out, spike_guarded
+
+    def collect_slow_once(self) -> Dict[str, Any]:
+        """Run slow (60s) collectors and cache the result."""
+        ports = collect_listening_ports()
+        slow_payload = {
+            "ports": ports,
+            "slow_updated_at": time.time(),
+        }
+        with self._lock:
+            self._slow_data = slow_payload
+            if self._snapshot:
+                self._snapshot = {**self._snapshot, **slow_payload}
+        return slow_payload
+
+    def trigger_slow_refresh(self) -> None:
+        """Wake slow worker thread immediately for on-demand refresh."""
+        self._slow_refresh_event.set()
 
     def collect_once(self) -> Dict[str, Any]:
-        """Collect one complete telemetry snapshot and update thread-safe cache."""
+        """Collect one complete fast telemetry snapshot and merge slow caches."""
         with self._collect_lock:
             procs = collect_top_processes(limit=5)
+            disk_data, net_data, spike_guarded = self._compute_disk_and_net()
+            with self._lock:
+                slow_copy = dict(self._slow_data)
             snapshot = {
                 "app": APP_NAME,
                 "version": VERSION,
                 "timestamp": time.time(),
+                "spike_guarded": spike_guarded,
                 "cpu": collect_cpu(),
                 "memory": collect_memory(),
                 "battery": collect_battery(),
+                "disk": disk_data,
+                "network": net_data,
                 "processes": procs,
+                **slow_copy,
             }
             with self._lock:
                 self._snapshot = snapshot
@@ -378,7 +607,7 @@ class TelemetryCollector:
         return self.collect_once()
 
     def _run_loop(self) -> None:
-        """Poll telemetry in a non-blocking 2s loop until stopped."""
+        """Poll fast telemetry in a non-blocking 2s loop until stopped."""
         # Prime on the collector thread because psutil stores CPU baselines per-thread.
         self._prime_counters()
         if not self._stop_event.wait(0.5):
@@ -393,19 +622,41 @@ class TelemetryCollector:
                 # Keep collector alive even if a transient OS query fails.
                 continue
 
+    def _run_slow_loop(self) -> None:
+        """Poll slow telemetry every 60s or immediately on manual refresh."""
+        try:
+            self.collect_slow_once()
+        except Exception:
+            pass
+        while not self._stop_event.is_set():
+            triggered = self._slow_refresh_event.wait(timeout=self.slow_interval)
+            self._slow_refresh_event.clear()
+            if self._stop_event.is_set():
+                break
+            try:
+                self.collect_slow_once()
+                if triggered:
+                    self.collect_once()
+            except Exception:
+                continue
+
     def start(self) -> None:
-        """Start the background telemetry collector thread."""
-        if self._thread is not None and self._thread.is_alive():
-            return
+        """Start background telemetry collector threads."""
         self._stop_event.clear()
-        self._thread = threading.Thread(target=self._run_loop, name="mac-stats-collector", daemon=True)
-        self._thread.start()
+        if self._thread is None or not self._thread.is_alive():
+            self._thread = threading.Thread(target=self._run_loop, name="mac-stats-fast", daemon=True)
+            self._thread.start()
+        if self._slow_thread is None or not self._slow_thread.is_alive():
+            self._slow_thread = threading.Thread(target=self._run_slow_loop, name="mac-stats-slow", daemon=True)
+            self._slow_thread.start()
 
     def stop(self) -> None:
-        """Signal the collector thread to stop and wait briefly."""
+        """Signal collector threads to stop and wait briefly."""
         self._stop_event.set()
-        if self._thread is not None and self._thread.is_alive():
-            self._thread.join(timeout=1.0)
+        self._slow_refresh_event.set()
+        for thr in (self._thread, self._slow_thread):
+            if thr is not None and thr.is_alive():
+                thr.join(timeout=1.0)
 
 
 def _fmt_gb(num_bytes: int) -> str:
@@ -1206,7 +1457,7 @@ class MacStatsApp(rumps.App):
             self.dashboard_item,
             self.quit_item,
         ]
-        self._timer = rumps.Timer(self._on_tick, COLLECT_INTERVAL_SEC)
+        self._timer = rumps.Timer(self._on_tick, FAST_INTERVAL_SEC)
         self._timer.start()
         self._refresh_from_snapshot()
 
