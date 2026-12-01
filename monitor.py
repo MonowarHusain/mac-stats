@@ -43,7 +43,11 @@ except Exception:
     NSRunLoopCommonModes = None  # type: ignore
 
 APP_NAME = "mac-stats"
-VERSION = "1.0.0"
+APP_VERSION = "1.0.0"
+VERSION = APP_VERSION
+APP_VENDOR = "iMono"
+APP_VENDOR_URL = "https://imono.pro.bd"
+APP_REPO_URL = "https://github.com/MonowarHusain/mac-stats"
 BIND_HOST = "127.0.0.1"
 DEFAULT_PORT = 4598
 PORT_FALLBACK_MAX = 4610
@@ -1710,7 +1714,13 @@ class TelemetryCollector:
                 roll_history = {k: list(v) for k, v in self._roll_buffers.items()}
             snapshot = {
                 "app": APP_NAME,
-                "version": VERSION,
+                "version": APP_VERSION,
+                "meta": {
+                    "name": APP_NAME,
+                    "version": APP_VERSION,
+                    "vendor": APP_VENDOR,
+                    "vendor_url": APP_VENDOR_URL,
+                },
                 "timestamp": time.time(),
                 "uptime_seconds": cpu_data["uptime_seconds"],
                 "spike_guarded": spike_guarded,
@@ -3220,6 +3230,7 @@ class StatsRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline'")
+        self.send_header("X-Powered-By", f"{APP_VENDOR}/{APP_NAME}")
 
     def _send_bytes(self, status: HTTPStatus, content_type: str, payload: bytes, head_only: bool = False) -> None:
         self.send_response(int(status))
@@ -3989,6 +4000,12 @@ def uninstall_launch_agent() -> int:
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     """Parse CLI arguments for mac-stats."""
     parser = argparse.ArgumentParser(prog=APP_NAME, description="Lightweight local macOS telemetry")
+    parser.add_argument(
+        "-v",
+        "--version",
+        action="version",
+        version=f"{APP_NAME} v{APP_VERSION} — developed by {APP_VENDOR} ({APP_VENDOR_URL})",
+    )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="Preferred localhost port (default: 4598)")
     parser.add_argument("--once", action="store_true", help="Print one JSON snapshot and exit")
     parser.add_argument("--install-agent", action="store_true", help="Install LaunchAgent for auto-start on login")
