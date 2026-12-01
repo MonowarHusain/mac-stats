@@ -3318,6 +3318,14 @@ def bind_local_server(collector: TelemetryCollector, preferred_port: int = DEFAU
     raise OSError(f"No available port in {preferred_port}..{end_port}: {last_err}")
 
 
+def _fmt_signed_watts(watts: float, decimals: int = 1) -> str:
+    """Format battery power flow cleanly as +X.XW, -X.XW, or 0.0W."""
+    threshold = 0.05 if decimals == 1 else 0.005
+    if abs(watts) < threshold:
+        return f"{0.0:.{decimals}f}W"
+    return f"{watts:+.{decimals}f}W"
+
+
 def _autorelease_pool() -> Any:
     """Return objc.autorelease_pool() context manager when PyObjC is available."""
     if objc is not None and hasattr(objc, "autorelease_pool"):
@@ -3572,7 +3580,8 @@ class MacStatsApp(rumps.App):
         if pill_cfg.get("bat", pill_cfg.get("battery", True)):
             batt = snap["battery"]
             if batt["has_battery"] and batt["percent"] is not None:
-                parts.append(f"{round(float(batt['percent']))}%")
+                pw = float(batt.get("power_w") if batt.get("power_w") is not None else (batt.get("watts") or 0.0))
+                parts.append(f"{round(float(batt['percent']))}% ({_fmt_signed_watts(pw, 1)})")
             else:
                 parts.append("AC")
         if pill_cfg.get("clock", False):
