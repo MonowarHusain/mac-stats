@@ -160,13 +160,14 @@ def collect_memory() -> Dict[str, Any]:
     active = int(getattr(vm, "active", 0))
     wired = int(getattr(vm, "wired", 0))
     inactive = int(getattr(vm, "inactive", 0))
-    used_percent = round((used_honest / total) * 100.0, 1) if total > 0 else 0.0
+    used_pct = round(((total - available) / total) * 100.0, 1) if total > 0 else 0.0
 
     return {
         "total": total,
         "available": available,
         "used": used_honest,
-        "used_percent": used_percent,
+        "used_pct": used_pct,
+        "used_percent": used_pct,
         "active": active,
         "wired": wired,
         "compressed": compressed,
@@ -1791,10 +1792,14 @@ DASHBOARD_HTML = """<!doctype html>
           <span class="card-sub mono" id="mem-total">--G</span>
         </div>
         <div class="kpi">
-          <div class="kpi-value mono" id="mem-used">--G</div>
-          <div class="kpi-meta mono" id="mem-avail">--G avail</div>
+          <div class="kpi-value mono" id="mem-used">--% · --G</div>
+          <div class="kpi-meta mono" id="mem-avail">--G free</div>
         </div>
         <div class="spark-wrap"><svg class="spark-svg" id="spark-ram" viewBox="0 0 240 46" preserveAspectRatio="none"></svg></div>
+        <div class="sub-head" style="margin-bottom:4px">
+          <span class="mono" id="mem-bar-used-lbl">Used --%</span>
+          <span class="mono" id="mem-bar-free-lbl">Free --%</span>
+        </div>
         <div class="bar-track" aria-label="Used vs Available memory">
           <div class="seg seg-used" id="bar-mem-used" style="width:0%"></div>
           <div class="seg seg-comp" id="bar-mem-comp" style="width:0%"></div>
@@ -2404,16 +2409,19 @@ DASHBOARD_HTML = """<!doctype html>
 
         var mem = data.memory || {};
         var totalMem = Math.max(1, Number(mem.total || 1));
-        var ramPct = clampPct(mem.used_percent);
+        var ramPct = clampPct(mem.used_pct != null ? mem.used_pct : mem.used_percent);
+        var freePct = Math.max(0, 100 - ramPct);
         pushRing(rings.ram, ramPct);
         renderSparkline("spark-ram", rings.ram, 100, ramPct >= 90 ? "#ef4444" : (ramPct >= 75 ? "#f59e0b" : "#38bdf8"));
         el("mem-total").textContent = fmtGiB(totalMem) + " total";
-        el("mem-used").textContent = fmtGiB(mem.used || 0) + " (" + ramPct.toFixed(0) + "%)";
-        el("mem-avail").textContent = fmtGiB(mem.available || 0) + " free";
+        el("mem-used").textContent = ramPct.toFixed(1) + "% · " + fmtGiB(mem.used || 0);
+        el("mem-avail").textContent = fmtGiB(mem.available || 0) + " free (" + freePct.toFixed(1) + "%)";
+        el("mem-bar-used-lbl").textContent = "Used " + ramPct.toFixed(1) + "% (" + fmtGiB(mem.used || 0) + ")";
+        el("mem-bar-free-lbl").textContent = "Free " + freePct.toFixed(1) + "% (" + fmtGiB(mem.available || 0) + ")";
         var actWired = Number(mem.active || 0) + Number(mem.wired || 0);
         el("mem-act-wired").textContent = fmtGiB(actWired);
         el("mem-comp").textContent = fmtGiB(mem.compressed || 0);
-        el("mem-headroom").textContent = fmtGiB(mem.available || 0);
+        el("mem-headroom").textContent = fmtGiB(mem.available || 0) + " (" + freePct.toFixed(0) + "%)";
         el("mem-split").textContent = fmtGiB(mem.active || 0) + " / " + fmtGiB(mem.wired || 0);
 
         var usedSolidPct = clampPct(((mem.used || 0) / totalMem) * 100);
@@ -2793,7 +2801,9 @@ class MacStatsApp(rumps.App):
         if pill_cfg.get("cpu", True):
             parts.append(f"{round(float(snap['cpu']['total_percent']))}%")
         if pill_cfg.get("ram", True):
-            parts.append(_fmt_gb(int(snap["memory"]["used"])))
+            mem = snap["memory"]
+            ram_pct = mem.get("used_pct") if mem.get("used_pct") is not None else mem.get("used_percent", 0.0)
+            parts.append(f"{_fmt_gb(int(mem['used']))} ({round(float(ram_pct))}%)")
         if pill_cfg.get("battery", True):
             batt = snap["battery"]
             if batt["present"] and batt["percent"] is not None:
@@ -2842,9 +2852,13 @@ class MacStatsApp(rumps.App):
             self._set_item_title(self.gpu_item, "GPU: N/A")
 
         mem = snap["memory"]
+        ram_pct = float(mem.get("used_pct") if mem.get("used_pct") is not None else mem.get("used_percent", 0.0))
+        used_gb = mem["used"] / (1024 ** 3)
+        total_gb = mem["total"] / (1024 ** 3)
+        avail_gb = mem["available"] / (1024 ** 3)
         self._set_item_title(
             self.ram_item,
-            f"RAM: {_fmt_gb(mem['used'])} / {_fmt_gb(mem['total'])} ({_fmt_gb(mem['available'])} avail)",
+            f"RAM: {used_gb:.1f} / {total_gb:.1f} GB ({ram_pct:.0f}%) · Free {avail_gb:.1f} GB",
         )
         self._set_item_title(
             self.swap_item,
