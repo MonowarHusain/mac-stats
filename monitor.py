@@ -303,8 +303,8 @@ def collect_battery() -> Dict[str, Any]:
 def collect_top_processes(limit: int = 5) -> Dict[str, List[Dict[str, Any]]]:
     """Collect top processes by CPU and RSS without ever reading cmdline."""
     entries: List[Dict[str, Any]] = []
-    # Only request pid, name, and memory_info — never cmdline.
-    for proc in psutil.process_iter(["pid", "name", "memory_info"]):
+    # Only request pid, name, cpu_percent, and memory_info (batched oneshot) — never cmdline.
+    for proc in psutil.process_iter(attrs=["pid", "name", "cpu_percent", "memory_info"]):
         try:
             info = proc.info
             pid = int(info["pid"])
@@ -313,7 +313,8 @@ def collect_top_processes(limit: int = 5) -> Dict[str, List[Dict[str, Any]]]:
             name = info.get("name") or f"pid-{pid}"
             mem = info.get("memory_info")
             rss = int(mem.rss) if mem is not None else 0
-            cpu_pct = round(float(proc.cpu_percent(interval=None)), 1)
+            cpu_raw = info.get("cpu_percent")
+            cpu_pct = round(float(cpu_raw if cpu_raw is not None else 0.0), 1)
             entries.append(
                 {
                     "pid": pid,
@@ -994,11 +995,8 @@ class TelemetryCollector:
         """Prime psutil interval-less CPU counters and I/O baselines on worker thread."""
         psutil.cpu_times_percent(interval=None)
         psutil.cpu_percent(interval=None, percpu=True)
-        for proc in psutil.process_iter(["pid", "name"]):
-            try:
-                proc.cpu_percent(interval=None)
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
-                continue
+        for _ in psutil.process_iter(attrs=["pid", "cpu_percent"]):
+            pass
         disk_raw = collect_disk_raw()
         net_raw = collect_network_raw()
         self._last_io_mono = time.monotonic()
