@@ -601,6 +601,47 @@
           </tbody>
         </table>
       </div>
+
+      <div class="card col-12">
+        <div class="card-head">
+          <span class="card-title">Apple Silicon Benchmark: mac-stats vs. exelban/stats</span>
+          <span class="tag mono">Measured via footprint</span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Metric</th>
+              <th>mac-stats (v1.0)</th>
+              <th>exelban/stats</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Memory Footprint</td>
+              <td class="mono">~55 MB phys_footprint (56 MB peak)</td>
+              <td class="mono">~185 MB phys_footprint (188 MB peak)</td>
+            </tr>
+            <tr>
+              <td>Menu Bar Footprint</td>
+              <td class="mono">Single notch-safe pill (toggleable metrics)</td>
+              <td class="mono">Separate multi-widget menu bar items</td>
+            </tr>
+            <tr>
+              <td>Privacy &amp; Network</td>
+              <td class="mono">Zero outbound sockets · Zero Location prompts</td>
+              <td class="mono">Optional update/WAN checks · Location prompt for SSID</td>
+            </tr>
+            <tr>
+              <td>Local JSON API &amp; History</td>
+              <td class="mono">127.0.0.1 /api/stats + 365d SQLite WAL</td>
+              <td class="mono">No built-in HTTP API · Short-window charts</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="lead" style="margin-top:10px;margin-bottom:0;font-size:12px;">
+          Note: macOS Activity Monitor tracks <code>phys_footprint</code> (real private + compressed memory), whereas raw <code>RSS</code> can make native apps with compressed pages look artificially smaller.
+        </p>
+      </div>
     </section>
 
     <footer class="footer">

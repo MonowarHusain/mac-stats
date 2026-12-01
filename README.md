@@ -26,11 +26,13 @@ Single-file, privacy-first macOS system telemetry (`monitor.py`) pairing a notch
 | --- | --- | --- |
 | **Architecture** | Single-file Python (`monitor.py`) | Multi-module Swift app bundle |
 | **Menu Bar Layout** | Notch-safe single pill (`◈ 14% · 11.2G · 80%`) with per-metric toggles | Multiple separate menu bar widgets |
-| **RAM Footprint** | **~55 MB `phys_footprint`** on Apple Silicon (Python + PyObjC Cocoa bridge; `phys_footprint` / Activity Monitor includes compressed/shared dirty pages beyond raw `RSS`) | **~185 MB `phys_footprint`** across multi-module SwiftUI/AppKit widgets |
+| **RAM Footprint** | **`~55 MB phys_footprint`** (`56 MB` peak) on Apple Silicon | **`~185 MB phys_footprint`** (`188 MB` peak) across multi-module SwiftUI/AppKit widgets |
 | **Outbound Network** | **Zero** outbound sockets (strictly offline) | Optional update/external IP checks |
 | **Location Services** | **Zero** Location Services prompts (no Wi-Fi SSID queries) | Prompts for Location Services to read Wi-Fi SSID |
 | **Local JSON API** | Built-in `GET /api/stats` & `POST /api/refresh` on `127.0.0.1` | No built-in HTTP JSON API |
 | **Long-Term Peaks** | 365-day SQLite WAL rollup (`~/.mac-stats/history.db`) | In-memory / short-window charts |
+
+> **Benchmark Note (`phys_footprint` vs. `RSS`):** Measured via `footprint` on Apple Silicon. macOS Activity Monitor tracks `phys_footprint` (real private + compressed memory), whereas raw `RSS` can make native apps with compressed pages look artificially smaller.
 
 ---
 
