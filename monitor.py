@@ -1758,14 +1758,14 @@ DASHBOARD_HTML = """<!doctype html>
       line-height: 1.45;
       font-variant-numeric: tabular-nums;
       -webkit-font-smoothing: antialiased;
-      padding: 18px;
+      padding: 16px;
     }
     .mono {
       font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
       font-variant-numeric: tabular-nums;
     }
     .shell {
-      max-width: 1240px;
+      max-width: 1280px;
       margin: 0 auto;
     }
     .topbar {
@@ -1773,33 +1773,29 @@ DASHBOARD_HTML = """<!doctype html>
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 12px 16px;
-      margin-bottom: 14px;
+      padding: 11px 14px;
+      margin-bottom: 12px;
     }
     .brand {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 8px;
       font-weight: 600;
-      letter-spacing: 0.02em;
     }
-    .brand-mark {
-      color: var(--cyan);
-      font-size: 14px;
-    }
+    .brand-mark { color: var(--cyan); font-size: 14px; }
     .pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       border: 1px solid var(--border);
       background: var(--bg);
       border-radius: 4px;
-      padding: 2px 8px;
+      padding: 2px 7px;
       font-size: 11px;
       font-weight: 600;
       color: var(--muted);
@@ -1817,7 +1813,7 @@ DASHBOARD_HTML = """<!doctype html>
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 7px;
       font-size: 11px;
       color: var(--muted);
     }
@@ -1826,29 +1822,65 @@ DASHBOARD_HTML = """<!doctype html>
       color: var(--muted);
       border: 1px solid var(--border);
       border-radius: 4px;
-      padding: 4px 10px;
+      padding: 4px 9px;
       font-size: 11px;
       font-weight: 600;
       cursor: pointer;
     }
-    .btn:hover {
+    .btn:hover { color: var(--text); border-color: #334155; }
+    .btn.active { color: var(--text); border-color: var(--cyan); }
+    .input {
+      background: var(--bg);
       color: var(--text);
-      border-color: #334155;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 4px 8px;
+      font-size: 11px;
     }
-    .btn.active {
-      color: var(--text);
-      border-color: var(--cyan);
+    .settings-drawer {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 12px;
+      align-items: center;
+    }
+    .settings-drawer.hidden { display: none; }
+    .set-group {
+      grid-column: span 4;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    @media (max-width: 960px) {
+      .set-group { grid-column: span 12; }
+    }
+    .set-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--dim);
+      font-weight: 600;
+    }
+    .set-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
     }
     .grid {
       display: grid;
       grid-template-columns: repeat(12, minmax(0, 1fr));
-      gap: 14px;
+      gap: 12px;
     }
     .card {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 15px;
+      padding: 14px;
       display: flex;
       flex-direction: column;
     }
@@ -1856,19 +1888,15 @@ DASHBOARD_HTML = """<!doctype html>
     .col-4 { grid-column: span 4; }
     .col-6 { grid-column: span 6; }
     .col-12 { grid-column: span 12; }
-    @media (max-width: 1120px) {
-      .col-3 { grid-column: span 6; }
-    }
-    @media (max-width: 860px) {
-      .col-3, .col-4, .col-6 { grid-column: span 12; }
-    }
+    @media (max-width: 1120px) { .col-3 { grid-column: span 6; } }
+    @media (max-width: 860px) { .col-3, .col-4, .col-6 { grid-column: span 12; } }
     .card-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      margin-bottom: 10px;
-      padding-bottom: 8px;
+      margin-bottom: 9px;
+      padding-bottom: 7px;
       border-bottom: 1px solid var(--border);
     }
     .card-title {
@@ -1878,10 +1906,7 @@ DASHBOARD_HTML = """<!doctype html>
       letter-spacing: 0.08em;
       color: var(--muted);
     }
-    .card-sub {
-      font-size: 11px;
-      color: var(--dim);
-    }
+    .card-sub { font-size: 11px; color: var(--dim); }
     .kpi {
       display: flex;
       align-items: baseline;
@@ -1890,30 +1915,22 @@ DASHBOARD_HTML = """<!doctype html>
       margin-bottom: 8px;
     }
     .kpi-value {
-      font-size: 24px;
+      font-size: 23px;
       font-weight: 600;
       letter-spacing: -0.02em;
       line-height: 1.1;
     }
-    .kpi-meta {
-      font-size: 11px;
-      color: var(--muted);
-      text-align: right;
-    }
+    .kpi-meta { font-size: 11px; color: var(--muted); text-align: right; }
     .spark-wrap {
       width: 100%;
-      height: 46px;
+      height: 44px;
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 4px;
-      margin-bottom: 10px;
+      margin-bottom: 9px;
       overflow: hidden;
     }
-    .spark-svg {
-      display: block;
-      width: 100%;
-      height: 100%;
-    }
+    .spark-svg { display: block; width: 100%; height: 100%; }
     .bar-track {
       width: 100%;
       height: 8px;
@@ -1922,30 +1939,26 @@ DASHBOARD_HTML = """<!doctype html>
       border-radius: 3px;
       overflow: hidden;
       display: flex;
-      margin-bottom: 10px;
+      margin-bottom: 9px;
     }
-    .seg {
-      height: 100%;
-      transition: width 160ms linear;
-    }
+    .seg { height: 100%; transition: width 160ms linear; }
     .seg-user { background: var(--cyan); }
     .seg-sys { background: var(--amber); }
     .seg-used { background: var(--cyan); }
     .seg-comp { background: var(--violet); }
-    .seg-avail { background: var(--track); }
     .seg-swap { background: var(--crimson); }
     .seg-batt { background: var(--green); }
     .kv-list {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 7px 10px;
+      gap: 6px 8px;
     }
     .kv {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
-      padding: 5px 8px;
+      gap: 5px;
+      padding: 5px 7px;
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 4px;
@@ -1958,30 +1971,19 @@ DASHBOARD_HTML = """<!doctype html>
       font-size: 11px;
       white-space: nowrap;
     }
-    .swatch {
-      width: 6px;
-      height: 6px;
-      border-radius: 2px;
-      display: inline-block;
-      flex-shrink: 0;
-    }
-    .kv-val {
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--text);
-      text-align: right;
-    }
+    .swatch { width: 6px; height: 6px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
+    .kv-val { font-size: 11px; font-weight: 600; color: var(--text); text-align: right; }
     .core-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(54px, 1fr));
-      gap: 6px;
-      margin-top: 10px;
+      grid-template-columns: repeat(auto-fill, minmax(50px, 1fr));
+      gap: 5px;
+      margin-top: 9px;
     }
     .core-cell {
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 4px;
-      padding: 4px 6px;
+      padding: 4px 5px;
     }
     .core-head {
       display: flex;
@@ -1990,81 +1992,59 @@ DASHBOARD_HTML = """<!doctype html>
       color: var(--muted);
       margin-bottom: 3px;
     }
-    .core-bar {
-      height: 3px;
-      background: var(--track);
-      border-radius: 2px;
-      overflow: hidden;
-    }
-    .core-fill {
-      height: 100%;
-      background: var(--cyan);
-    }
-    .sub-block {
-      margin-top: 10px;
-      padding-top: 9px;
-      border-top: 1px solid var(--border);
-    }
+    .core-bar { height: 3px; background: var(--track); border-radius: 2px; overflow: hidden; }
+    .core-fill { height: 100%; background: var(--cyan); }
+    .sub-block { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--border); }
     .sub-head {
       display: flex;
       justify-content: space-between;
       font-size: 11px;
       color: var(--muted);
-      margin-bottom: 5px;
+      margin-bottom: 4px;
     }
-    .bt-list, .clock-list {
+    .vol-list, .bt-list, .clock-list {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
     }
-    .bt-item, .clock-item {
+    .vol-item, .bt-item, .clock-item {
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 4px;
-      padding: 8px 10px;
+      padding: 7px 9px;
     }
-    .bt-top {
+    .vol-top, .bt-top {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 6px;
-      font-size: 12px;
-    }
-    .bt-sub {
       font-size: 11px;
-      color: var(--dim);
-      margin-top: 4px;
+      margin-bottom: 5px;
     }
+    .bt-sub { font-size: 11px; color: var(--dim); margin-top: 3px; }
     .clock-item {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
     }
-    .clock-city {
-      font-weight: 600;
-      font-size: 12px;
-    }
-    .clock-meta {
-      font-size: 11px;
-      color: var(--dim);
-    }
-    .clock-time {
-      font-size: 15px;
-      font-weight: 600;
-      color: var(--text);
-      text-align: right;
-    }
-    .controls {
+    .clock-city { font-weight: 600; font-size: 12px; }
+    .clock-meta { font-size: 11px; color: var(--dim); }
+    .clock-right { display: flex; align-items: center; gap: 8px; }
+    .clock-time { font-size: 14px; font-weight: 600; color: var(--text); }
+    .clock-form {
       display: flex;
-      align-items: center;
       gap: 6px;
-      flex-wrap: wrap;
+      margin-top: 9px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
     }
+    .clock-err { font-size: 11px; color: var(--crimson); margin-top: 4px; }
+    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .hist-chart {
       display: flex;
       align-items: flex-end;
       gap: 4px;
-      height: 120px;
+      height: 110px;
       padding: 10px 8px 6px 8px;
       background: var(--bg);
       border: 1px solid var(--border);
@@ -2072,9 +2052,9 @@ DASHBOARD_HTML = """<!doctype html>
       overflow-x: auto;
     }
     .hist-bar-col {
-      flex: 1 1 10px;
-      min-width: 8px;
-      max-width: 28px;
+      flex: 1 1 8px;
+      min-width: 6px;
+      max-width: 26px;
       height: 100%;
       display: flex;
       flex-direction: column;
@@ -2082,36 +2062,13 @@ DASHBOARD_HTML = """<!doctype html>
       align-items: center;
       gap: 4px;
     }
-    .hist-bar {
-      width: 100%;
-      min-height: 2px;
-      background: var(--cyan);
-      border-radius: 2px 2px 0 0;
-    }
+    .hist-bar { width: 100%; min-height: 2px; background: var(--cyan); border-radius: 2px 2px 0 0; }
     .hist-bar.amber { background: var(--amber); }
     .hist-bar.crimson { background: var(--crimson); }
-    .hist-lbl {
-      font-size: 9px;
-      color: var(--dim);
-      white-space: nowrap;
-    }
-    .hist-summary {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 14px;
-      margin-top: 10px;
-      font-size: 11px;
-      color: var(--muted);
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-    th, td {
-      text-align: left;
-      padding: 7px 8px;
-      border-bottom: 1px solid var(--border);
-    }
+    .hist-lbl { font-size: 9px; color: var(--dim); white-space: nowrap; }
+    .hist-summary { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 9px; font-size: 11px; color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 6px 7px; border-bottom: 1px solid var(--border); }
     th {
       font-size: 10px;
       font-weight: 600;
@@ -2119,22 +2076,13 @@ DASHBOARD_HTML = """<!doctype html>
       letter-spacing: 0.06em;
       color: var(--dim);
     }
-    td.num, th.num {
-      text-align: right;
-    }
-    tbody tr:last-child td {
-      border-bottom: none;
-    }
-    .truncate {
-      max-width: 260px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
+    td.num, th.num { text-align: right; }
+    tbody tr:last-child td { border-bottom: none; }
+    .truncate { max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .empty-msg {
       color: var(--dim);
       font-size: 12px;
-      padding: 10px;
+      padding: 9px;
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 4px;
@@ -2152,12 +2100,48 @@ DASHBOARD_HTML = """<!doctype html>
       </div>
       <div class="top-actions">
         <span class="pill mono pill-ok" id="thermal-pill">THERMAL: NOMINAL</span>
+        <span class="pill mono" id="fan-pill">FAN: --</span>
         <span class="pill mono" id="caff-pill">CAFFEINATE: OFF</span>
-        <span class="pill mono pill-ok" id="conn-pill"><span class="dot"></span><span id="conn-label">LIVE · 2s</span></span>
+        <span class="pill mono pill-ok" id="conn-pill"><span class="dot"></span><span id="conn-label">LIVE · 1.5s</span></span>
+        <button type="button" class="btn mono" id="btn-settings">Settings</button>
         <button type="button" class="btn mono" id="btn-refresh">Refresh Now</button>
         <span class="mono" id="updated-at">--:--:--</span>
       </div>
     </header>
+
+    <section class="settings-drawer hidden" id="settings-drawer">
+      <div class="set-group">
+        <span class="set-label">Menu Bar Pill Modules</span>
+        <div class="set-row" id="pill-cfg-row">
+          <button type="button" class="btn mono" data-pill="cpu">CPU</button>
+          <button type="button" class="btn mono" data-pill="gpu">GPU</button>
+          <button type="button" class="btn mono" data-pill="ram">RAM</button>
+          <button type="button" class="btn mono" data-pill="net">Net</button>
+          <button type="button" class="btn mono" data-pill="bat">Battery</button>
+          <button type="button" class="btn mono" data-pill="clock">Clock</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <span class="set-label">Refresh Cadence</span>
+        <div class="set-row" id="refresh-cfg-row">
+          <button type="button" class="btn mono" data-sec="1.5">1.5s</button>
+          <button type="button" class="btn mono" data-sec="2.0">2s</button>
+          <button type="button" class="btn mono" data-sec="3.0">3s</button>
+          <button type="button" class="btn mono" data-sec="5.0">5s</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <span class="set-label">Alert Thresholds (5m Cooldown)</span>
+        <div class="set-row">
+          <button type="button" class="btn mono" id="btn-alerts-enable">Alerts: ON</button>
+          <input type="number" class="input mono" id="inp-cpu-th" min="10" max="100" style="width:54px" title="CPU % threshold">
+          <input type="number" class="input mono" id="inp-ram-th" min="10" max="100" style="width:54px" title="RAM % threshold">
+          <input type="number" class="input mono" id="inp-bat-th" min="5" max="90" style="width:54px" title="Battery low % threshold">
+          <button type="button" class="btn mono" id="btn-save-alerts">Apply</button>
+        </div>
+        <div class="clock-err mono" id="cfg-status"></div>
+      </div>
+    </section>
 
     <main class="grid">
       <section class="card col-3">
@@ -2167,21 +2151,29 @@ DASHBOARD_HTML = """<!doctype html>
         </div>
         <div class="kpi">
           <div class="kpi-value mono" id="cpu-total">--%</div>
-          <div class="kpi-meta mono" id="cpu-load">Load -- · -- · --</div>
+          <div class="kpi-meta mono" id="cpu-load">Load --</div>
         </div>
-        <div class="spark-wrap"><svg class="spark-svg" id="spark-cpu" viewBox="0 0 240 46" preserveAspectRatio="none"></svg></div>
+        <div class="spark-wrap"><svg class="spark-svg" id="spark-cpu" viewBox="0 0 240 44" preserveAspectRatio="none"></svg></div>
         <div class="bar-track" aria-label="CPU user/system split">
           <div class="seg seg-user" id="bar-cpu-user" style="width:0%"></div>
           <div class="seg seg-sys" id="bar-cpu-sys" style="width:0%"></div>
         </div>
         <div class="kv-list">
           <div class="kv">
-            <span class="kv-label"><span class="swatch" style="background:var(--cyan)"></span>User</span>
-            <span class="kv-val mono" id="cpu-user">--%</span>
+            <span class="kv-label"><span class="swatch" style="background:var(--cyan)"></span>User / Sys</span>
+            <span class="kv-val mono" id="cpu-us">-- / --</span>
           </div>
           <div class="kv">
-            <span class="kv-label"><span class="swatch" style="background:var(--amber)"></span>Sys</span>
-            <span class="kv-val mono" id="cpu-sys">--%</span>
+            <span class="kv-label">Idle</span>
+            <span class="kv-val mono" id="cpu-idle">--%</span>
+          </div>
+          <div class="kv">
+            <span class="kv-label">Uptime</span>
+            <span class="kv-val mono" id="cpu-uptime">--</span>
+          </div>
+          <div class="kv">
+            <span class="kv-label">Procs / Thr</span>
+            <span class="kv-val mono" id="cpu-pt">-- / --</span>
           </div>
         </div>
         <div class="core-grid" id="core-grid"></div>
@@ -2196,162 +2188,128 @@ DASHBOARD_HTML = """<!doctype html>
           <div class="kpi-value mono" id="gpu-pct">--%</div>
           <div class="kpi-meta mono" id="gpu-mem">--M in use</div>
         </div>
-        <div class="spark-wrap"><svg class="spark-svg" id="spark-gpu" viewBox="0 0 240 46" preserveAspectRatio="none"></svg></div>
-        <div class="bar-track" aria-label="GPU device utilization">
-          <div class="seg seg-used" id="bar-gpu" style="width:0%"></div>
-        </div>
+        <div class="spark-wrap"><svg class="spark-svg" id="spark-gpu" viewBox="0 0 240 44" preserveAspectRatio="none"></svg></div>
+        <div class="bar-track"><div class="seg seg-used" id="bar-gpu" style="width:0%"></div></div>
         <div class="kv-list">
-          <div class="kv">
-            <span class="kv-label">Renderer</span>
-            <span class="kv-val mono" id="gpu-ren">--%</span>
-          </div>
-          <div class="kv">
-            <span class="kv-label">Tiler</span>
-            <span class="kv-val mono" id="gpu-til">--%</span>
-          </div>
-          <div class="kv">
-            <span class="kv-label">Used</span>
-            <span class="kv-val mono" id="gpu-used-mb">--M</span>
-          </div>
-          <div class="kv">
-            <span class="kv-label">Pool</span>
-            <span class="kv-val mono" id="gpu-alloc-mb">--M</span>
-          </div>
+          <div class="kv"><span class="kv-label">Renderer</span><span class="kv-val mono" id="gpu-ren">--%</span></div>
+          <div class="kv"><span class="kv-label">Tiler</span><span class="kv-val mono" id="gpu-til">--%</span></div>
+          <div class="kv"><span class="kv-label">VRAM Used</span><span class="kv-val mono" id="gpu-used-mb">--M</span></div>
+          <div class="kv"><span class="kv-label">VRAM Pool</span><span class="kv-val mono" id="gpu-alloc-mb">--M</span></div>
         </div>
       </section>
 
       <section class="card col-3">
         <div class="card-head">
           <span class="card-title">Unified Memory &amp; Swap</span>
-          <span class="card-sub mono" id="mem-total">--G</span>
+          <span class="pill mono pill-ok" id="mem-pressure">Normal</span>
         </div>
         <div class="kpi">
           <div class="kpi-value mono" id="mem-used">--% · --G</div>
           <div class="kpi-meta mono" id="mem-avail">--G free</div>
         </div>
-        <div class="spark-wrap"><svg class="spark-svg" id="spark-ram" viewBox="0 0 240 46" preserveAspectRatio="none"></svg></div>
+        <div class="spark-wrap"><svg class="spark-svg" id="spark-ram" viewBox="0 0 240 44" preserveAspectRatio="none"></svg></div>
         <div class="sub-head" style="margin-bottom:4px">
           <span class="mono" id="mem-bar-used-lbl">Used --%</span>
           <span class="mono" id="mem-bar-free-lbl">Free --%</span>
         </div>
-        <div class="bar-track" aria-label="Used vs Available memory">
+        <div class="bar-track">
           <div class="seg seg-used" id="bar-mem-used" style="width:0%"></div>
           <div class="seg seg-comp" id="bar-mem-comp" style="width:0%"></div>
         </div>
         <div class="kv-list">
-          <div class="kv">
-            <span class="kv-label"><span class="swatch" style="background:var(--cyan)"></span>Act+Wired</span>
-            <span class="kv-val mono" id="mem-act-wired">--G</span>
-          </div>
-          <div class="kv">
-            <span class="kv-label"><span class="swatch" style="background:var(--violet)"></span>Compressed</span>
-            <span class="kv-val mono" id="mem-comp">--G</span>
-          </div>
-          <div class="kv">
-            <span class="kv-label"><span class="swatch" style="background:var(--green)"></span>Available</span>
-            <span class="kv-val mono" id="mem-headroom">--G</span>
-          </div>
-          <div class="kv">
-            <span class="kv-label">Active / Wired</span>
-            <span class="kv-val mono" id="mem-split">-- / --</span>
-          </div>
+          <div class="kv"><span class="kv-label"><span class="swatch" style="background:var(--cyan)"></span>Active</span><span class="kv-val mono" id="mem-active">--G</span></div>
+          <div class="kv"><span class="kv-label"><span class="swatch" style="background:var(--amber)"></span>Wired</span><span class="kv-val mono" id="mem-wired">--G</span></div>
+          <div class="kv"><span class="kv-label"><span class="swatch" style="background:var(--violet)"></span>Compressed</span><span class="kv-val mono" id="mem-comp">--G</span></div>
+          <div class="kv"><span class="kv-label"><span class="swatch" style="background:var(--green)"></span>Cached/Inact</span><span class="kv-val mono" id="mem-inact">--G</span></div>
         </div>
         <div class="sub-block">
           <div class="sub-head">
-            <span>Swap</span>
+            <span class="mono" id="swap-io">Swap I/O: 0.0 / 0.0 MB/s</span>
             <span class="mono" id="swap-text">-- / --</span>
           </div>
-          <div class="bar-track" style="margin-bottom:0">
-            <div class="seg seg-swap" id="bar-swap" style="width:0%"></div>
-          </div>
+          <div class="bar-track" style="margin-bottom:0"><div class="seg seg-swap" id="bar-swap" style="width:0%"></div></div>
         </div>
       </section>
 
       <section class="card col-3">
         <div class="card-head">
-          <span class="card-title">Network &amp; Disk I/O</span>
+          <span class="card-title">Network</span>
           <span class="pill mono" id="vpn-badge">VPN: DOWN</span>
         </div>
         <div class="kpi">
           <div class="kpi-value mono" id="net-rate">-- KB/s</div>
-          <div class="kpi-meta mono" id="net-ip">LAN --</div>
+          <div class="kpi-meta mono" id="net-iface">en0 · --</div>
         </div>
-        <div class="spark-wrap"><svg class="spark-svg" id="spark-io" viewBox="0 0 240 46" preserveAspectRatio="none"></svg></div>
+        <div class="spark-wrap"><svg class="spark-svg" id="spark-net" viewBox="0 0 240 44" preserveAspectRatio="none"></svg></div>
         <div class="kv-list">
-          <div class="kv">
-            <span class="kv-label"><span class="swatch" style="background:var(--cyan)"></span>Down</span>
-            <span class="kv-val mono" id="net-rx">--</span>
-          </div>
-          <div class="kv">
-            <span class="kv-label"><span class="swatch" style="background:var(--amber)"></span>Up</span>
-            <span class="kv-val mono" id="net-tx">--</span>
-          </div>
-          <div class="kv">
-            <span class="kv-label">Session RX</span>
-            <span class="kv-val mono" id="net-srx">--</span>
-          </div>
-          <div class="kv">
-            <span class="kv-label">Session TX</span>
-            <span class="kv-val mono" id="net-stx">--</span>
-          </div>
+          <div class="kv"><span class="kv-label"><span class="swatch" style="background:var(--cyan)"></span>Down</span><span class="kv-val mono" id="net-rx">--</span></div>
+          <div class="kv"><span class="kv-label"><span class="swatch" style="background:var(--amber)"></span>Up</span><span class="kv-val mono" id="net-tx">--</span></div>
+          <div class="kv"><span class="kv-label">Peak ↓ / ↑</span><span class="kv-val mono" id="net-peak">-- / --</span></div>
+          <div class="kv"><span class="kv-label">Sess ↓ / ↑</span><span class="kv-val mono" id="net-sess">-- / --</span></div>
+          <div class="kv"><span class="kv-label">IPv4</span><span class="kv-val mono" id="net-ip">--</span></div>
+          <div class="kv"><span class="kv-label">Sockets</span><span class="kv-val mono" id="net-conns">--</span></div>
         </div>
         <div class="sub-block">
           <div class="sub-head">
-            <span class="mono" id="disk-cap">Disk /: -- / --</span>
-            <span class="mono" id="disk-io">R -- · W --</span>
-          </div>
-          <div class="bar-track" style="margin-bottom:0">
-            <div class="seg seg-used" id="bar-disk" style="width:0%"></div>
+            <span>Local IPv6</span>
+            <span class="mono truncate" id="net-ipv6" style="max-width:170px">--</span>
           </div>
         </div>
       </section>
 
       <section class="card col-4">
         <div class="card-head">
-          <span class="card-title" id="pwr-card-title">Battery &amp; Power</span>
+          <span class="card-title" id="pwr-card-title">Battery &amp; Sensors</span>
           <span class="pill mono" id="batt-badge">--</span>
         </div>
         <div class="kpi">
           <div class="kpi-value mono" id="batt-pct">--%</div>
           <div class="kpi-meta mono" id="batt-source">--</div>
         </div>
-        <div class="bar-track" aria-label="Battery level">
-          <div class="seg seg-batt" id="bar-batt" style="width:0%"></div>
-        </div>
+        <div class="bar-track"><div class="seg seg-batt" id="bar-batt" style="width:0%"></div></div>
         <div class="kv-list">
-          <div class="kv">
-            <span class="kv-label" id="pwr-k1">Health</span>
-            <span class="kv-val mono" id="batt-health">--</span>
-          </div>
-          <div class="kv">
-            <span class="kv-label" id="pwr-k2">Cycles</span>
-            <span class="kv-val mono" id="batt-cycles">--</span>
-          </div>
-          <div class="kv">
-            <span class="kv-label" id="pwr-k3">Battery Flow</span>
-            <span class="kv-val mono" id="batt-watts">--</span>
-          </div>
-          <div class="kv">
-            <span class="kv-label" id="pwr-k4">System / AC</span>
-            <span class="kv-val mono" id="batt-sys-watts">--</span>
-          </div>
+          <div class="kv"><span class="kv-label" id="pwr-k1">Health / Cyc</span><span class="kv-val mono" id="batt-health">--</span></div>
+          <div class="kv"><span class="kv-label" id="pwr-k2">Temp / Volt</span><span class="kv-val mono" id="batt-temp-v">--</span></div>
+          <div class="kv"><span class="kv-label" id="pwr-k3">Battery Flow</span><span class="kv-val mono" id="batt-watts">--</span></div>
+          <div class="kv"><span class="kv-label" id="pwr-k4">System / AC</span><span class="kv-val mono" id="batt-sys-watts">--</span></div>
         </div>
       </section>
 
       <section class="card col-4">
         <div class="card-head">
-          <span class="card-title">Bluetooth Devices</span>
-          <span class="card-sub mono" id="bt-count">0 connected</span>
+          <span class="card-title">Storage &amp; Disk I/O</span>
+          <span class="pill mono pill-ok" id="disk-smart">SMART: --</span>
         </div>
-        <div class="bt-list" id="bt-list"></div>
+        <div class="kpi">
+          <div class="kpi-value mono" id="disk-rw">R 0.0 · W 0.0</div>
+          <div class="kpi-meta mono" id="disk-iops">0 / 0 IOPS</div>
+        </div>
+        <div class="spark-wrap"><svg class="spark-svg" id="spark-disk" viewBox="0 0 240 44" preserveAspectRatio="none"></svg></div>
+        <div class="vol-list" id="vol-list"></div>
       </section>
 
       <section class="card col-4">
         <div class="card-head">
-          <span class="card-title">World Clock</span>
-          <span class="card-sub mono" id="clock-count">4 zones</span>
+          <span class="card-title">Bluetooth &amp; World Clock</span>
+          <span class="card-sub mono" id="bt-clock-sub">--</span>
         </div>
+        <div class="bt-list" id="bt-list" style="margin-bottom:9px"></div>
         <div class="clock-list" id="clock-list"></div>
+        <div class="clock-form">
+          <input type="text" class="input mono" id="inp-tz" placeholder="Asia/Tokyo" style="flex:1" list="tz-suggestions">
+          <datalist id="tz-suggestions">
+            <option value="Asia/Dhaka"></option>
+            <option value="Asia/Tokyo"></option>
+            <option value="Asia/Singapore"></option>
+            <option value="America/New_York"></option>
+            <option value="America/Los_Angeles"></option>
+            <option value="Europe/London"></option>
+            <option value="Europe/Berlin"></option>
+            <option value="UTC"></option>
+          </datalist>
+          <button type="button" class="btn mono" id="btn-add-tz">+ Zone</button>
+        </div>
+        <div class="clock-err mono" id="tz-err"></div>
       </section>
 
       <section class="card col-12">
@@ -2373,7 +2331,7 @@ DASHBOARD_HTML = """<!doctype html>
 
       <section class="card col-6">
         <div class="card-head">
-          <span class="card-title">Top Processes</span>
+          <span class="card-title">Top Processes (Top 8)</span>
           <div class="controls">
             <button type="button" class="btn active" id="btn-sort-cpu">By CPU</button>
             <button type="button" class="btn" id="btn-sort-ram">By RAM</button>
@@ -2381,12 +2339,7 @@ DASHBOARD_HTML = """<!doctype html>
         </div>
         <table>
           <thead>
-            <tr>
-              <th>PID</th>
-              <th>Name</th>
-              <th class="num">CPU %</th>
-              <th class="num">RSS</th>
-            </tr>
+            <tr><th>PID</th><th>Name</th><th class="num">CPU %</th><th class="num">RSS</th></tr>
           </thead>
           <tbody id="proc-tbody"></tbody>
         </table>
@@ -2399,12 +2352,7 @@ DASHBOARD_HTML = """<!doctype html>
         </div>
         <table>
           <thead>
-            <tr>
-              <th>PID</th>
-              <th>Command</th>
-              <th>Bind</th>
-              <th class="num">Port</th>
-            </tr>
+            <tr><th>PID</th><th>Command</th><th>Bind</th><th class="num">Port</th></tr>
           </thead>
           <tbody id="port-tbody"></tbody>
         </table>
@@ -2420,14 +2368,10 @@ DASHBOARD_HTML = """<!doctype html>
       var sortMode = "by_cpu";
       var histMetric = "peak_cpu";
       var histDays = 7;
+      var pollMs = 2000;
+      var pollTimer = null;
       var lastData = null;
-
-      var rings = {
-        cpu: [],
-        gpu: [],
-        ram: [],
-        io: []
-      };
+      var rings = { cpu: [], gpu: [], ram: [], rx: [], tx: [], disk: [] };
 
       var el = function (id) { return document.getElementById(id); };
       var fmtGiB = function (bytes) { return (bytes / 1073741824).toFixed(1) + "G"; };
@@ -2439,9 +2383,7 @@ DASHBOARD_HTML = """<!doctype html>
         return kbps >= 1024 ? (kbps / 1024).toFixed(2) + " MB/s" : kbps.toFixed(1) + " KB/s";
       };
       var clampPct = function (v) { return Math.max(0, Math.min(100, Number(v) || 0)); };
-      var clearNode = function (node) {
-        while (node.firstChild) node.removeChild(node.firstChild);
-      };
+      var clearNode = function (node) { while (node.firstChild) node.removeChild(node.firstChild); };
       var fmtUptime = function (secs) {
         var s = Math.max(0, Math.floor(Number(secs) || 0));
         var d = Math.floor(s / 86400);
@@ -2455,34 +2397,103 @@ DASHBOARD_HTML = """<!doctype html>
         if (arr.length > MAX_POINTS) arr.shift();
       }
 
-      function renderSparkline(svgId, values, maxScale, strokeColor) {
+      function renderSpark(svgId, seriesList, maxScale) {
         var svg = el(svgId);
         clearNode(svg);
-        var w = 240;
-        var h = 46;
-        var pad = 3;
-        if (!values.length) return;
+        var w = 240, h = 44, pad = 3;
+        var allVals = [];
+        seriesList.forEach(function (s) { allVals = allVals.concat(s.values); });
+        if (!allVals.length) return;
+        var peak = maxScale > 0 ? maxScale : Math.max(10, Math.max.apply(null, allVals) * 1.15);
 
-        var peak = maxScale > 0 ? maxScale : Math.max(10, Math.max.apply(null, values) * 1.15);
-        var pts = [];
-        var n = values.length;
-        for (var i = 0; i < n; i++) {
-          var x = n === 1 ? w : (i / (MAX_POINTS - 1)) * w;
-          if (n < MAX_POINTS) {
-            x = ((MAX_POINTS - n + i) / (MAX_POINTS - 1)) * w;
+        seriesList.forEach(function (s) {
+          var vals = s.values;
+          if (!vals.length) return;
+          var pts = [];
+          for (var i = 0; i < vals.length; i++) {
+            var x = vals.length === 1 ? w : ((MAX_POINTS - vals.length + i) / (MAX_POINTS - 1)) * w;
+            var r = Math.max(0, Math.min(1, vals[i] / peak));
+            var y = (h - pad) - r * (h - pad * 2);
+            pts.push(x.toFixed(1) + "," + y.toFixed(1));
           }
-          var ratio = Math.max(0, Math.min(1, values[i] / peak));
-          var y = (h - pad) - ratio * (h - pad * 2);
-          pts.push(x.toFixed(1) + "," + y.toFixed(1));
-        }
-
-        var poly = document.createElementNS(SVG_NS, "polyline");
-        poly.setAttribute("fill", "none");
-        poly.setAttribute("stroke", strokeColor);
-        poly.setAttribute("stroke-width", "1.75");
-        poly.setAttribute("points", pts.join(" "));
-        svg.appendChild(poly);
+          var poly = document.createElementNS(SVG_NS, "polyline");
+          poly.setAttribute("fill", "none");
+          poly.setAttribute("stroke", s.color);
+          poly.setAttribute("stroke-width", "1.65");
+          poly.setAttribute("points", pts.join(" "));
+          svg.appendChild(poly);
+        });
       }
+
+      function postConfig(patch, statusElId) {
+        return fetch("/api/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+          cache: "no-store"
+        })
+          .then(function (resp) {
+            return resp.json().then(function (body) {
+              if (!resp.ok) throw new Error(body.error || ("HTTP " + resp.status));
+              return body;
+            });
+          })
+          .then(function (res) {
+            if (statusElId) el(statusElId).textContent = "";
+            poll();
+            return res;
+          })
+          .catch(function (err) {
+            if (statusElId) el(statusElId).textContent = String(err.message || err);
+          });
+      }
+
+      el("btn-settings").addEventListener("click", function () {
+        el("settings-drawer").classList.toggle("hidden");
+        el("btn-settings").classList.toggle("active");
+      });
+
+      el("pill-cfg-row").querySelectorAll("button[data-pill]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var key = btn.getAttribute("data-pill");
+          var cfg = (lastData && lastData.config && lastData.config.pill) || {};
+          var patch = { pill: {} };
+          patch.pill[key] = !Boolean(cfg[key]);
+          postConfig(patch, "cfg-status");
+        });
+      });
+
+      el("refresh-cfg-row").querySelectorAll("button[data-sec]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var sec = Number(btn.getAttribute("data-sec"));
+          postConfig({ refresh_sec: sec }, "cfg-status");
+        });
+      });
+
+      el("btn-alerts-enable").addEventListener("click", function () {
+        var alerts = (lastData && lastData.config && lastData.config.alerts) || {};
+        postConfig({ alerts: { enabled: !Boolean(alerts.enabled !== false) } }, "cfg-status");
+      });
+
+      el("btn-save-alerts").addEventListener("click", function () {
+        postConfig({
+          alerts: {
+            cpu_threshold: Number(el("inp-cpu-th").value),
+            ram_threshold: Number(el("inp-ram-th").value),
+            battery_low: Number(el("inp-bat-th").value)
+          }
+        }, "cfg-status");
+      });
+
+      el("btn-add-tz").addEventListener("click", function () {
+        var tz = (el("inp-tz").value || "").trim();
+        if (!tz) return;
+        var curr = (lastData && lastData.config && lastData.config.timezones) ? lastData.config.timezones.slice() : [];
+        if (curr.indexOf(tz) === -1) curr.push(tz);
+        postConfig({ timezones: curr }, "tz-err").then(function (res) {
+          if (res && res.ok) el("inp-tz").value = "";
+        });
+      });
 
       el("btn-sort-cpu").addEventListener("click", function () {
         sortMode = "by_cpu";
@@ -2497,11 +2508,7 @@ DASHBOARD_HTML = """<!doctype html>
         if (lastData) renderProcesses(lastData.processes);
       });
 
-      var histMetricBtns = [
-        ["hist-m-cpu", "peak_cpu"],
-        ["hist-m-gpu", "peak_gpu"],
-        ["hist-m-ram", "peak_ram_pct"]
-      ];
+      var histMetricBtns = [["hist-m-cpu", "peak_cpu"], ["hist-m-gpu", "peak_gpu"], ["hist-m-ram", "peak_ram_pct"]];
       histMetricBtns.forEach(function (pair) {
         el(pair[0]).addEventListener("click", function () {
           histMetric = pair[1];
@@ -2511,11 +2518,7 @@ DASHBOARD_HTML = """<!doctype html>
         });
       });
 
-      var histRangeBtns = [
-        ["hist-r-7", 7],
-        ["hist-r-30", 30],
-        ["hist-r-365", 365]
-      ];
+      var histRangeBtns = [["hist-r-7", 7], ["hist-r-30", 30], ["hist-r-365", 365]];
       histRangeBtns.forEach(function (pair) {
         el(pair[0]).addEventListener("click", function () {
           histDays = pair[1];
@@ -2530,28 +2533,24 @@ DASHBOARD_HTML = """<!doctype html>
         btn.textContent = "Refreshing...";
         fetch("/api/refresh", { method: "POST", cache: "no-store" })
           .then(function () { setTimeout(poll, 350); })
-          .finally(function () {
-            setTimeout(function () { btn.textContent = "Refresh Now"; }, 450);
-          });
+          .finally(function () { setTimeout(function () { btn.textContent = "Refresh Now"; }, 450); });
       });
 
       function renderCores(perCore) {
         var grid = el("core-grid");
         clearNode(grid);
-        for (var i = 0; i < perCore.length; i++) {
-          var pct = clampPct(perCore[i]);
+        perCore.forEach(function (v, idx) {
+          var pct = clampPct(v);
           var cell = document.createElement("div");
           cell.className = "core-cell";
-
           var head = document.createElement("div");
           head.className = "core-head mono";
           var lbl = document.createElement("span");
-          lbl.textContent = "C" + i;
+          lbl.textContent = "C" + idx;
           var val = document.createElement("span");
           val.textContent = pct.toFixed(0) + "%";
           head.appendChild(lbl);
           head.appendChild(val);
-
           var bar = document.createElement("div");
           bar.className = "core-bar";
           var fill = document.createElement("div");
@@ -2560,17 +2559,52 @@ DASHBOARD_HTML = """<!doctype html>
           if (pct >= 90) fill.style.background = "var(--crimson)";
           else if (pct >= 75) fill.style.background = "var(--amber)";
           bar.appendChild(fill);
-
           cell.appendChild(head);
           cell.appendChild(bar);
           grid.appendChild(cell);
+        });
+      }
+
+      function renderVolumes(volumes) {
+        var list = el("vol-list");
+        clearNode(list);
+        if (!volumes.length) {
+          var em = document.createElement("div");
+          em.className = "empty-msg";
+          em.textContent = "No volumes mounted";
+          list.appendChild(em);
+          return;
         }
+        volumes.forEach(function (v) {
+          var item = document.createElement("div");
+          item.className = "vol-item";
+          var top = document.createElement("div");
+          top.className = "vol-top mono";
+          var left = document.createElement("span");
+          left.textContent = String(v.mount) + " (" + String(v.fstype || "apfs") + ")";
+          var right = document.createElement("span");
+          right.textContent = Number(v.used_gb).toFixed(1) + " / " + Number(v.total_gb).toFixed(1) + " GB (" + Number(v.used_percent).toFixed(0) + "%)";
+          top.appendChild(left);
+          top.appendChild(right);
+          var track = document.createElement("div");
+          track.className = "bar-track";
+          track.style.marginBottom = "0";
+          var seg = document.createElement("div");
+          seg.className = "seg seg-used";
+          var pct = clampPct(v.used_percent);
+          seg.style.width = pct.toFixed(1) + "%";
+          if (pct >= 90) seg.style.background = "var(--crimson)";
+          else if (pct >= 80) seg.style.background = "var(--amber)";
+          track.appendChild(seg);
+          item.appendChild(top);
+          item.appendChild(track);
+          list.appendChild(item);
+        });
       }
 
       function renderBluetooth(devices) {
         var list = el("bt-list");
         clearNode(list);
-        el("bt-count").textContent = String(devices.length) + " connected";
         if (!devices.length) {
           var empty = document.createElement("div");
           empty.className = "empty-msg";
@@ -2581,7 +2615,6 @@ DASHBOARD_HTML = """<!doctype html>
         devices.forEach(function (dev) {
           var item = document.createElement("div");
           item.className = "bt-item";
-
           var top = document.createElement("div");
           top.className = "bt-top";
           var name = document.createElement("span");
@@ -2593,7 +2626,6 @@ DASHBOARD_HTML = """<!doctype html>
           top.appendChild(name);
           top.appendChild(pctSpan);
           item.appendChild(top);
-
           var track = document.createElement("div");
           track.className = "bar-track";
           track.style.marginBottom = "0";
@@ -2605,15 +2637,12 @@ DASHBOARD_HTML = """<!doctype html>
           else if (pctVal != null && pctClamped <= 35) seg.style.background = "var(--amber)";
           track.appendChild(seg);
           item.appendChild(track);
-
           var details = dev.details || {};
           var keys = Object.keys(details);
           if (keys.length) {
             var sub = document.createElement("div");
             sub.className = "bt-sub mono";
-            sub.textContent = keys.map(function (k) {
-              return k.toUpperCase() + " " + details[k] + "%";
-            }).join(" · ");
+            sub.textContent = keys.map(function (k) { return k.toUpperCase() + " " + details[k] + "%"; }).join(" · ");
             item.appendChild(sub);
           }
           list.appendChild(item);
@@ -2623,11 +2652,9 @@ DASHBOARD_HTML = """<!doctype html>
       function renderClocks(clocks) {
         var list = el("clock-list");
         clearNode(list);
-        el("clock-count").textContent = String(clocks.length) + " zones";
         clocks.forEach(function (c) {
           var row = document.createElement("div");
           row.className = "clock-item";
-
           var left = document.createElement("div");
           var city = document.createElement("div");
           city.className = "clock-city";
@@ -2639,9 +2666,23 @@ DASHBOARD_HTML = """<!doctype html>
           left.appendChild(meta);
 
           var right = document.createElement("div");
-          right.className = "clock-time mono";
-          right.textContent = String(c.time_24 || "--:--");
-
+          right.className = "clock-right";
+          var tm = document.createElement("span");
+          tm.className = "clock-time mono";
+          tm.textContent = String(c.time_24 || "--:--");
+          right.appendChild(tm);
+          if (clocks.length > 1) {
+            var rm = document.createElement("button");
+            rm.type = "button";
+            rm.className = "btn mono";
+            rm.textContent = "×";
+            rm.title = "Remove " + String(c.zone);
+            rm.addEventListener("click", function () {
+              var next = clocks.map(function (x) { return x.zone; }).filter(function (z) { return z !== c.zone; });
+              postConfig({ timezones: next }, "tz-err");
+            });
+            right.appendChild(rm);
+          }
           row.appendChild(left);
           row.appendChild(right);
           list.appendChild(row);
@@ -2653,7 +2694,6 @@ DASHBOARD_HTML = """<!doctype html>
         var summary = el("hist-summary");
         clearNode(chart);
         clearNode(summary);
-
         var slice = history.slice(-histDays);
         if (!slice.length) {
           var empty = document.createElement("div");
@@ -2662,7 +2702,6 @@ DASHBOARD_HTML = """<!doctype html>
           chart.appendChild(empty);
           return;
         }
-
         var maxVal = 0;
         var latestTherm = slice[slice.length - 1].max_thermal || "Nominal";
         slice.forEach(function (row) {
@@ -2671,32 +2710,28 @@ DASHBOARD_HTML = """<!doctype html>
           var col = document.createElement("div");
           col.className = "hist-bar-col";
           col.title = String(row.date) + ": " + v.toFixed(1) + "%";
-
           var bar = document.createElement("div");
           bar.className = "hist-bar";
-          var hPct = Math.max(3, Math.min(100, v));
-          bar.style.height = hPct.toFixed(1) + "%";
+          bar.style.height = Math.max(3, Math.min(100, v)).toFixed(1) + "%";
           if (v >= 90) bar.classList.add("crimson");
           else if (v >= 75) bar.classList.add("amber");
-
-          var lbl = document.createElement("div");
-          lbl.className = "hist-lbl mono";
-          lbl.textContent = slice.length <= 14 ? String(row.date).slice(5) : "";
-
           col.appendChild(bar);
-          if (lbl.textContent) col.appendChild(lbl);
+          if (slice.length <= 14) {
+            var lbl = document.createElement("div");
+            lbl.className = "hist-lbl mono";
+            lbl.textContent = String(row.date).slice(5);
+            col.appendChild(lbl);
+          }
           chart.appendChild(col);
         });
-
-        var items = [
+        [
           "Window: " + slice.length + " day(s)",
           "Max Peak: " + maxVal.toFixed(1) + "%",
           "Latest Thermal Peak: " + latestTherm
-        ];
-        items.forEach(function (txt) {
-          var span = document.createElement("span");
-          span.textContent = txt;
-          summary.appendChild(span);
+        ].forEach(function (txt) {
+          var s = document.createElement("span");
+          s.textContent = txt;
+          summary.appendChild(s);
         });
       }
 
@@ -2718,19 +2753,15 @@ DASHBOARD_HTML = """<!doctype html>
           var tdPid = document.createElement("td");
           tdPid.className = "mono";
           tdPid.textContent = String(p.pid);
-
           var tdName = document.createElement("td");
           tdName.className = "truncate";
           tdName.textContent = String(p.name || "");
-
           var tdCpu = document.createElement("td");
           tdCpu.className = "num mono";
           tdCpu.textContent = Number(p.cpu_percent || 0).toFixed(1) + "%";
-
           var tdRss = document.createElement("td");
           tdRss.className = "num mono";
           tdRss.textContent = fmtMem(Number(p.rss || 0));
-
           tr.appendChild(tdPid);
           tr.appendChild(tdName);
           tr.appendChild(tdCpu);
@@ -2757,19 +2788,15 @@ DASHBOARD_HTML = """<!doctype html>
           var tdPid = document.createElement("td");
           tdPid.className = "mono";
           tdPid.textContent = String(item.pid);
-
           var tdCmd = document.createElement("td");
           tdCmd.className = "truncate";
           tdCmd.textContent = String(item.command || "");
-
           var tdAddr = document.createElement("td");
           tdAddr.className = "mono";
           tdAddr.textContent = String(item.address || "*");
-
           var tdPort = document.createElement("td");
           tdPort.className = "num mono";
           tdPort.textContent = String(item.port);
-
           tr.appendChild(tdPid);
           tr.appendChild(tdCmd);
           tr.appendChild(tdAddr);
@@ -2778,8 +2805,35 @@ DASHBOARD_HTML = """<!doctype html>
         });
       }
 
+      function syncSettingsUI(cfg) {
+        if (!cfg) return;
+        var pill = cfg.pill || {};
+        el("pill-cfg-row").querySelectorAll("button[data-pill]").forEach(function (btn) {
+          var k = btn.getAttribute("data-pill");
+          btn.classList.toggle("active", Boolean(pill[k]));
+        });
+        var refSec = Number(cfg.refresh_sec || 2.0);
+        el("refresh-cfg-row").querySelectorAll("button[data-sec]").forEach(function (btn) {
+          btn.classList.toggle("active", Number(btn.getAttribute("data-sec")) === refSec);
+        });
+        var targetMs = Math.max(1500, Math.round(refSec * 1000));
+        if (targetMs !== pollMs) {
+          pollMs = targetMs;
+          if (pollTimer) clearInterval(pollTimer);
+          pollTimer = setInterval(poll, pollMs);
+        }
+        var alerts = cfg.alerts || {};
+        var aBtn = el("btn-alerts-enable");
+        aBtn.textContent = alerts.enabled !== false ? "Alerts: ON" : "Alerts: OFF";
+        aBtn.classList.toggle("active", alerts.enabled !== false);
+        if (document.activeElement !== el("inp-cpu-th")) el("inp-cpu-th").value = String(alerts.cpu_threshold || 85);
+        if (document.activeElement !== el("inp-ram-th")) el("inp-ram-th").value = String(alerts.ram_threshold || 85);
+        if (document.activeElement !== el("inp-bat-th")) el("inp-bat-th").value = String(alerts.battery_low || 20);
+      }
+
       function render(data) {
         lastData = data;
+        syncSettingsUI(data.config);
         el("app-version").textContent = "v" + String(data.version || "1.0.0");
         el("host-badge").textContent = window.location.host || "127.0.0.1:4598";
         el("updated-at").textContent = "SYNC " + new Date((data.timestamp || 0) * 1000).toLocaleTimeString();
@@ -2792,6 +2846,8 @@ DASHBOARD_HTML = """<!doctype html>
         if (therm === "Critical" || therm === "Serious") thermPill.classList.add("pill-crimson");
         else if (therm === "Fair") thermPill.classList.add("pill-amber");
         else thermPill.classList.add("pill-ok");
+
+        el("fan-pill").textContent = "FAN: " + String(sensors.fan || "Fanless").toUpperCase();
 
         var caffPill = el("caff-pill");
         caffPill.className = "pill mono";
@@ -2808,30 +2864,33 @@ DASHBOARD_HTML = """<!doctype html>
         var cpu = data.cpu || {};
         var cpuTot = Number(cpu.total_percent || 0);
         pushRing(rings.cpu, cpuTot);
-        renderSparkline("spark-cpu", rings.cpu, 100, cpuTot >= 85 ? "#ef4444" : (cpuTot >= 65 ? "#f59e0b" : "#38bdf8"));
+        renderSpark("spark-cpu", [{ values: rings.cpu, color: cpuTot >= 85 ? "#ef4444" : (cpuTot >= 65 ? "#f59e0b" : "#38bdf8") }], 100);
         el("cpu-cores").textContent = String(cpu.logical_cores || 0) + "L/" + String(cpu.physical_cores || 0) + "P";
         el("cpu-total").textContent = cpuTot.toFixed(1) + "%";
         var load = cpu.load_avg || [0, 0, 0];
         el("cpu-load").textContent = "Load " + load.map(function (x) { return Number(x).toFixed(2); }).join(" · ");
-        el("cpu-user").textContent = Number(cpu.user_percent || 0).toFixed(1) + "%";
-        el("cpu-sys").textContent = Number(cpu.system_percent || 0).toFixed(1) + "%";
+        el("cpu-us").textContent = Number(cpu.user_percent || 0).toFixed(1) + " / " + Number(cpu.system_percent || 0).toFixed(1) + "%";
+        el("cpu-idle").textContent = Number(cpu.idle_percent || 0).toFixed(1) + "%";
+        el("cpu-uptime").textContent = String(cpu.uptime_text || fmtUptime(data.uptime_seconds));
+        el("cpu-pt").textContent = String(cpu.process_count || 0) + " / " + String(cpu.thread_count || 0);
         el("bar-cpu-user").style.width = clampPct(cpu.user_percent).toFixed(1) + "%";
         el("bar-cpu-sys").style.width = clampPct(cpu.system_percent).toFixed(1) + "%";
         renderCores(cpu.per_core || []);
 
         var gpu = data.gpu || {};
-        el("gpu-name").textContent = String(gpu.name || "N/A");
+        var gpuTitle = String(gpu.name || "N/A") + (gpu.cores ? " (" + gpu.cores + "C)" : "");
+        el("gpu-name").textContent = gpuTitle;
         if (gpu.available && gpu.device_percent != null) {
           var gpuPct = Number(gpu.device_percent);
           pushRing(rings.gpu, gpuPct);
-          renderSparkline("spark-gpu", rings.gpu, 100, gpuPct >= 85 ? "#ef4444" : "#38bdf8");
+          renderSpark("spark-gpu", [{ values: rings.gpu, color: gpuPct >= 85 ? "#ef4444" : "#38bdf8" }], 100);
           el("gpu-pct").textContent = gpuPct.toFixed(0) + "%";
           el("bar-gpu").style.width = clampPct(gpuPct).toFixed(1) + "%";
           el("gpu-ren").textContent = gpu.renderer_percent != null ? Number(gpu.renderer_percent).toFixed(0) + "%" : "N/A";
           el("gpu-til").textContent = gpu.tiler_percent != null ? Number(gpu.tiler_percent).toFixed(0) + "%" : "N/A";
         } else {
           pushRing(rings.gpu, 0);
-          renderSparkline("spark-gpu", rings.gpu, 100, "#64748b");
+          renderSpark("spark-gpu", [{ values: rings.gpu, color: "#64748b" }], 100);
           el("gpu-pct").textContent = "N/A";
           el("bar-gpu").style.width = "0%";
           el("gpu-ren").textContent = "N/A";
@@ -2839,46 +2898,52 @@ DASHBOARD_HTML = """<!doctype html>
         }
         el("gpu-mem").textContent = gpu.memory_used_mb != null ? Number(gpu.memory_used_mb).toFixed(0) + "M used" : "N/A";
         el("gpu-used-mb").textContent = gpu.memory_used_mb != null ? Number(gpu.memory_used_mb).toFixed(0) + "M" : "N/A";
-        el("gpu-alloc-mb").textContent = gpu.memory_alloc_bytes != null ? Math.round(gpu.memory_alloc_bytes / 1048576) + "M" : "N/A";
+        el("gpu-alloc-mb").textContent = gpu.memory_alloc_mb != null ? Number(gpu.memory_alloc_mb).toFixed(0) + "M" : "N/A";
 
         var mem = data.memory || {};
         var totalMem = Math.max(1, Number(mem.total || 1));
         var ramPct = clampPct(mem.used_pct != null ? mem.used_pct : mem.used_percent);
         var freePct = Math.max(0, 100 - ramPct);
         pushRing(rings.ram, ramPct);
-        renderSparkline("spark-ram", rings.ram, 100, ramPct >= 90 ? "#ef4444" : (ramPct >= 75 ? "#f59e0b" : "#38bdf8"));
-        el("mem-total").textContent = fmtGiB(totalMem) + " total";
+        renderSpark("spark-ram", [{ values: rings.ram, color: ramPct >= 90 ? "#ef4444" : (ramPct >= 75 ? "#f59e0b" : "#38bdf8") }], 100);
+        var pLabel = String(mem.pressure || "Normal");
+        var pBadge = el("mem-pressure");
+        pBadge.className = "pill mono";
+        pBadge.textContent = pLabel.toUpperCase();
+        if (pLabel === "Critical") pBadge.classList.add("pill-crimson");
+        else if (pLabel === "Warn") pBadge.classList.add("pill-amber");
+        else pBadge.classList.add("pill-ok");
+
         el("mem-used").textContent = ramPct.toFixed(1) + "% · " + fmtGiB(mem.used || 0);
-        el("mem-avail").textContent = fmtGiB(mem.available || 0) + " free (" + freePct.toFixed(1) + "%)";
+        el("mem-avail").textContent = fmtGiB(mem.available || 0) + " free / " + fmtGiB(totalMem);
         el("mem-bar-used-lbl").textContent = "Used " + ramPct.toFixed(1) + "% (" + fmtGiB(mem.used || 0) + ")";
         el("mem-bar-free-lbl").textContent = "Free " + freePct.toFixed(1) + "% (" + fmtGiB(mem.available || 0) + ")";
-        var actWired = Number(mem.active || 0) + Number(mem.wired || 0);
-        el("mem-act-wired").textContent = fmtGiB(actWired);
+        el("mem-active").textContent = fmtGiB(mem.active || 0);
+        el("mem-wired").textContent = fmtGiB(mem.wired || 0);
         el("mem-comp").textContent = fmtGiB(mem.compressed || 0);
-        el("mem-headroom").textContent = fmtGiB(mem.available || 0) + " (" + freePct.toFixed(0) + "%)";
-        el("mem-split").textContent = fmtGiB(mem.active || 0) + " / " + fmtGiB(mem.wired || 0);
-
+        el("mem-inact").textContent = fmtGiB(mem.inactive || 0);
         var usedSolidPct = clampPct(((mem.used || 0) / totalMem) * 100);
         var compPct = clampPct(Math.min(usedSolidPct, ((mem.compressed || 0) / totalMem) * 100));
-        var primaryPct = Math.max(0, usedSolidPct - compPct);
-        el("bar-mem-used").style.width = primaryPct.toFixed(1) + "%";
+        el("bar-mem-used").style.width = Math.max(0, usedSolidPct - compPct).toFixed(1) + "%";
         el("bar-mem-comp").style.width = compPct.toFixed(1) + "%";
-
+        el("swap-io").textContent = "Swap I/O: " + Number(mem.swap_in_mb_s || 0).toFixed(1) + " / " + Number(mem.swap_out_mb_s || 0).toFixed(1) + " MB/s";
         el("swap-text").textContent = fmtGiB(mem.swap_used || 0) + " / " + fmtGiB(mem.swap_total || 0);
         el("bar-swap").style.width = clampPct(mem.swap_percent).toFixed(1) + "%";
 
         var net = data.network || {};
-        var disk = data.disk || {};
-        var combinedRateKB = Number(net.rx_kb_s || 0) + Number(net.tx_kb_s || 0) + (Number(disk.read_mb_s || 0) + Number(disk.write_mb_s || 0)) * 1024;
-        pushRing(rings.io, combinedRateKB);
-        renderSparkline("spark-io", rings.io, 0, "#38bdf8");
+        var conns = data.connections || {};
+        pushRing(rings.rx, Number(net.rx_kb_s || 0));
+        pushRing(rings.tx, Number(net.tx_kb_s || 0));
+        renderSpark("spark-net", [{ values: rings.rx, color: "#38bdf8" }, { values: rings.tx, color: "#f59e0b" }], 0);
         el("net-rate").textContent = fmtRateKB(Number(net.rx_kb_s || 0));
-        el("net-ip").textContent = "LAN " + String(net.lan_ip || "Offline");
+        el("net-iface").textContent = String(net.primary_interface || "--") + " · " + String(net.lan_ip || "Offline");
         el("net-rx").textContent = fmtRateKB(Number(net.rx_kb_s || 0));
         el("net-tx").textContent = fmtRateKB(Number(net.tx_kb_s || 0));
-        el("net-srx").textContent = fmtMem(Number(net.session_rx_bytes || 0));
-        el("net-stx").textContent = fmtMem(Number(net.session_tx_bytes || 0));
-
+        el("net-peak").textContent = fmtRateKB(Number(net.peak_rx_kb_s || 0)) + " / " + fmtRateKB(Number(net.peak_tx_kb_s || 0));
+        el("net-sess").textContent = fmtMem(Number(net.session_rx_bytes || 0)) + " / " + fmtMem(Number(net.session_tx_bytes || 0));
+        el("net-ip").textContent = String(net.lan_ip || "Offline");
+        el("net-conns").textContent = String(conns.tcp || 0) + "T / " + String(conns.udp || 0) + "U";
+        el("net-ipv6").textContent = String(net.lan_ipv6 || "--");
         var vpnBadge = el("vpn-badge");
         vpnBadge.className = "pill mono";
         if (net.vpn_active) {
@@ -2887,56 +2952,59 @@ DASHBOARD_HTML = """<!doctype html>
         } else {
           vpnBadge.textContent = "VPN: DOWN";
         }
-        el("disk-cap").textContent = "Disk /: " + Number(disk.used_gb || 0).toFixed(1) + " / " + Number(disk.total_gb || 0).toFixed(1) + " GB";
-        el("disk-io").textContent = "R " + Number(disk.read_mb_s || 0).toFixed(1) + " · W " + Number(disk.write_mb_s || 0).toFixed(1) + " MB/s";
-        el("bar-disk").style.width = clampPct(disk.used_percent).toFixed(1) + "%";
+
+        var disk = data.disk || {};
+        pushRing(rings.disk, Number(disk.read_mb_s || 0) + Number(disk.write_mb_s || 0));
+        renderSpark("spark-disk", [{ values: rings.disk, color: "#10b981" }], 0);
+        el("disk-smart").textContent = "SMART: " + String(data.smart_status || "Unknown");
+        el("disk-rw").textContent = "R " + Number(disk.read_mb_s || 0).toFixed(1) + " · W " + Number(disk.write_mb_s || 0).toFixed(1) + " MB/s";
+        el("disk-iops").textContent = Number(disk.read_iops || 0).toFixed(0) + "R / " + Number(disk.write_iops || 0).toFixed(0) + "W IOPS";
+        renderVolumes(data.volumes || []);
 
         var batt = data.battery || {};
         var battBadge = el("batt-badge");
         battBadge.className = "pill mono";
         if (!batt.has_battery) {
-          el("pwr-card-title").textContent = "System Uptime";
+          el("pwr-card-title").textContent = "System Uptime & Sensors";
           el("batt-pct").textContent = fmtUptime(data.uptime_seconds);
           el("batt-source").textContent = "Desktop · AC Power";
           el("bar-batt").style.width = "100%";
           battBadge.textContent = "AC ONLY";
           battBadge.classList.add("pill-ok");
-          el("pwr-k1").textContent = "Thermal";
-          el("batt-health").textContent = therm;
+          el("pwr-k1").textContent = "Thermal / Fan";
+          el("batt-health").textContent = therm + " · " + String(sensors.fan || "Fanless");
           el("pwr-k2").textContent = "Assertions";
-          el("batt-cycles").textContent = String(sensors.assertion_count || 0);
+          el("batt-temp-v").textContent = String(sensors.assertion_count || 0);
           el("pwr-k3").textContent = "Caffeinate";
           el("batt-watts").textContent = sensors.caffeinate_active ? "Active" : "Off";
           el("pwr-k4").textContent = "Idle Sleep";
           el("batt-sys-watts").textContent = sensors.prevent_idle_sleep ? "Prevented" : "Allowed";
         } else {
-          el("pwr-card-title").textContent = "Battery & Power";
+          el("pwr-card-title").textContent = "Battery & Sensors";
           var bPct = clampPct(batt.percent);
           var stateLbl = String(batt.state_label || "Discharging");
           el("batt-pct").textContent = bPct.toFixed(0) + "%";
           el("batt-source").textContent = (batt.power_source || "Battery") + " · " + String(batt.time_remaining_text || "--");
           el("bar-batt").style.width = bPct.toFixed(1) + "%";
           battBadge.textContent = stateLbl.toUpperCase();
-          if (batt.state === "hold_ac") {
-            battBadge.classList.add("pill-amber");
-          } else if (batt.charging || batt.plugged_in) {
-            battBadge.classList.add("pill-ok");
-          }
-          el("pwr-k1").textContent = "Health";
+          if (batt.state === "hold_ac") battBadge.classList.add("pill-amber");
+          else if (batt.charging || batt.plugged_in) battBadge.classList.add("pill-ok");
           var bHealth = batt.health_pct != null ? batt.health_pct : batt.health_percent;
-          el("batt-health").textContent = bHealth != null ? Number(bHealth).toFixed(1) + "%" : "--";
-          el("pwr-k2").textContent = "Cycles";
-          el("batt-cycles").textContent = batt.cycle_count != null ? String(batt.cycle_count) : "--";
-          el("pwr-k3").textContent = "Battery Flow";
+          el("batt-health").textContent = (bHealth != null ? Number(bHealth).toFixed(0) + "%" : "--") + " · " + (batt.cycle_count != null ? String(batt.cycle_count) + "c" : "--");
+          var tempStr = batt.temperature_c != null ? Number(batt.temperature_c).toFixed(1) + "°C" : "--°C";
+          var voltStr = batt.voltage_v ? Number(batt.voltage_v).toFixed(2) + "V" : "--V";
+          el("batt-temp-v").textContent = tempStr + " · " + voltStr;
           el("batt-watts").textContent = batt.watts != null ? Number(batt.watts).toFixed(1) + "W" : "--";
-          el("pwr-k4").textContent = "System / AC";
           var sysW = batt.system_watts != null ? Number(batt.system_watts).toFixed(1) + "W" : "--";
           var adpW = batt.adapter_watts ? String(batt.adapter_watts) + "W AC" : "0W AC";
           el("batt-sys-watts").textContent = sysW + " · " + adpW;
         }
 
-        renderBluetooth(data.bluetooth || []);
-        renderClocks(data.clocks || []);
+        var btList = data.bluetooth || [];
+        var clocksList = data.clocks || [];
+        el("bt-clock-sub").textContent = String(btList.length) + " BT · " + String(clocksList.length) + " TZ";
+        renderBluetooth(btList);
+        renderClocks(clocksList);
         renderHistory(data.history || []);
         renderProcesses(data.processes);
         renderPorts(data.ports || []);
@@ -2951,7 +3019,7 @@ DASHBOARD_HTML = """<!doctype html>
           .then(function (data) {
             el("conn-pill").classList.remove("pill-crimson");
             el("conn-pill").classList.add("pill-ok");
-            el("conn-label").textContent = "LIVE · 2s";
+            el("conn-label").textContent = "LIVE · " + (pollMs / 1000).toFixed(1).replace(".0", "") + "s";
             render(data);
           })
           .catch(function () {
@@ -2962,13 +3030,12 @@ DASHBOARD_HTML = """<!doctype html>
       }
 
       poll();
-      setInterval(poll, 2000);
+      pollTimer = setInterval(poll, pollMs);
     })();
   </script>
 </body>
 </html>
 """
-
 
 class LocalStatsServer(ThreadingHTTPServer):
     """Hardened localhost-only HTTP server carrying a reference to TelemetryCollector."""
