@@ -243,6 +243,8 @@ def collect_battery() -> Dict[str, Any]:
             "watts": 0.0,
             "amperage_ma": 0,
             "voltage_mv": 0,
+            "voltage_v": 0.0,
+            "temperature_c": None,
             "system_watts": None,
             "adapter_watts": 0,
             "time_remaining_min": None,
@@ -289,6 +291,7 @@ def collect_battery() -> Dict[str, Any]:
     watts: float = 0.0
     amperage_ma: int = 0
     voltage_mv: int = 0
+    temperature_c: Optional[float] = None
     system_watts: Optional[float] = None
     adapter_watts: int = 0
     time_remaining_min: Optional[int] = None
@@ -320,6 +323,12 @@ def collect_battery() -> Dict[str, Any]:
 
         if voltage_mv > 0 and amperage_ma != 0:
             watts = round((voltage_mv / 1000.0) * (amperage_ma / 1000.0), 1)
+
+        temp_raw = ioreg.get("Temperature")
+        if temp_raw is None:
+            temp_raw = batt_data.get("Temperature")
+        if isinstance(temp_raw, (int, float)) and temp_raw > 0:
+            temperature_c = round(float(temp_raw) / 100.0, 1)
 
         telemetry = ioreg.get("PowerTelemetryData") or {}
         if telemetry.get("SystemLoad") is not None:
@@ -365,6 +374,8 @@ def collect_battery() -> Dict[str, Any]:
         "watts": watts,
         "amperage_ma": amperage_ma,
         "voltage_mv": voltage_mv,
+        "voltage_v": round(voltage_mv / 1000.0, 2) if voltage_mv > 0 else 0.0,
+        "temperature_c": temperature_c,
         "system_watts": system_watts,
         "adapter_watts": adapter_watts,
         "time_remaining_min": time_remaining_min,
@@ -416,8 +427,58 @@ def collect_top_processes(limit: int = 8) -> Dict[str, Any]:
     }
 
 
+def collect_disk_smart() -> str:
+    """Read root volume SMART status from diskutil info /."""
+    raw = _run_cmd(["diskutil", "info", "/"], timeout=2.5)
+    if not raw:
+        return "Unknown"
+    for line in raw.decode("utf-8", errors="replace").splitlines():
+        if "SMART Status:" in line:
+            return line.split(":", 1)[1].strip() or "Unknown"
+    return "Unknown"
+
+
+def collect_disk_volumes(root_smart: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Enumerate mounted physical/external volumes, filtering /System/Volumes/* snapshots."""
+    volumes: List[Dict[str, Any]] = []
+    seen_mounts: set = set()
+    gb_div = 1000 ** 3
+    for part in psutil.disk_partitions(all=False):
+        mount = part.mountpoint
+        if not mount or mount in seen_mounts:
+            continue
+        if mount.startswith("/System/Volumes/") or mount.startswith("/dev"):
+            continue
+        if part.fstype in ("devfs", "autofs", "nullfs"):
+            continue
+        try:
+            usage = psutil.disk_usage(mount)
+        except OSError:
+            continue
+        total = int(usage.total)
+        free = int(usage.free)
+        used = max(0, total - free) if mount == "/" else int(usage.used)
+        if total <= 0:
+            continue
+        seen_mounts.add(mount)
+        volumes.append(
+            {
+                "mount": mount,
+                "device": part.device,
+                "fstype": part.fstype,
+                "total_gb": round(total / gb_div, 1),
+                "used_gb": round(used / gb_div, 1),
+                "free_gb": round(free / gb_div, 1),
+                "used_percent": round((used / total) * 100.0, 1),
+                "smart_status": root_smart if mount == "/" else None,
+            }
+        )
+    volumes.sort(key=lambda v: (0 if v["mount"] == "/" else 1, v["mount"]))
+    return volumes
+
+
 def collect_disk_raw() -> Dict[str, Any]:
-    """Collect root APFS volume capacity and cumulative disk I/O byte counters."""
+    """Collect root APFS volume capacity and cumulative disk I/O counters."""
     usage = psutil.disk_usage("/")
     total = int(usage.total)
     free = int(usage.free)
@@ -425,6 +486,8 @@ def collect_disk_raw() -> Dict[str, Any]:
     io_counters = psutil.disk_io_counters()
     read_bytes = int(io_counters.read_bytes) if io_counters else 0
     write_bytes = int(io_counters.write_bytes) if io_counters else 0
+    read_count = int(io_counters.read_count) if io_counters else 0
+    write_count = int(io_counters.write_count) if io_counters else 0
     gb_div = 1000 ** 3
     return {
         "mount": "/",
@@ -437,11 +500,13 @@ def collect_disk_raw() -> Dict[str, Any]:
         "used_percent": round((used / total) * 100.0, 1) if total > 0 else 0.0,
         "read_bytes": read_bytes,
         "write_bytes": write_bytes,
+        "read_count": read_count,
+        "write_count": write_count,
     }
 
 
 def collect_network_raw() -> Dict[str, Any]:
-    """Collect physical en* counters, local LAN IP, and active utun* VPN status."""
+    """Collect physical en* counters, local IPv4/IPv6, and active utun* VPN status."""
     per_nic = psutil.net_io_counters(pernic=True) or {}
     if_stats = psutil.net_if_stats() or {}
     if_addrs = psutil.net_if_addrs() or {}
@@ -450,6 +515,8 @@ def collect_network_raw() -> Dict[str, Any]:
     bytes_recv = 0
     active_en: List[str] = []
     lan_ip: Optional[str] = None
+    lan_ipv6: Optional[str] = None
+    primary_iface: Optional[str] = None
 
     for nic, counters in per_nic.items():
         if not nic.startswith("en"):
@@ -460,15 +527,32 @@ def collect_network_raw() -> Dict[str, Any]:
         if stats and stats.isup:
             active_en.append(nic)
 
-    # Prefer en0 for primary LAN IPv4, falling back to any active en* interface.
+    # Prefer en0 for primary LAN IPv4/IPv6, falling back to any active en* interface.
     ordered_en = sorted(active_en, key=lambda n: (0 if n == "en0" else 1, n))
     for nic in ordered_en:
         for addr in if_addrs.get(nic, []):
             if addr.family == socket.AF_INET and addr.address and not addr.address.startswith("127."):
                 lan_ip = addr.address
+                primary_iface = nic
                 break
         if lan_ip:
             break
+
+    if primary_iface is None and ordered_en:
+        primary_iface = ordered_en[0]
+
+    if primary_iface:
+        fallback_v6: Optional[str] = None
+        for addr in if_addrs.get(primary_iface, []):
+            if addr.family == socket.AF_INET6 and addr.address:
+                clean_v6 = addr.address.split("%", 1)[0]
+                if not clean_v6.startswith("fe80:") and not clean_v6 == "::1":
+                    lan_ipv6 = clean_v6
+                    break
+                if fallback_v6 is None:
+                    fallback_v6 = clean_v6
+        if lan_ipv6 is None:
+            lan_ipv6 = fallback_v6
 
     # macOS keeps idle utun0..3 up with fe80:: link-local addresses; check for routed tunnel IPs.
     vpn_ifaces: List[str] = []
@@ -489,11 +573,26 @@ def collect_network_raw() -> Dict[str, Any]:
     return {
         "bytes_sent": bytes_sent,
         "bytes_recv": bytes_recv,
+        "primary_interface": primary_iface or "--",
         "lan_ip": lan_ip or "Offline",
+        "lan_ipv6": lan_ipv6 or "--",
         "interfaces": sorted(active_en),
         "vpn_active": bool(vpn_ifaces),
         "vpn_interfaces": sorted(vpn_ifaces),
     }
+
+
+def collect_connection_counts() -> Dict[str, int]:
+    """Count active TCP and UDP internet sockets via netstat without root."""
+    tcp_count = 0
+    udp_count = 0
+    raw_tcp = _run_cmd(["netstat", "-an", "-p", "tcp"], timeout=1.5)
+    if raw_tcp:
+        tcp_count = sum(1 for ln in raw_tcp.decode("utf-8", errors="replace").splitlines() if ln.startswith("tcp"))
+    raw_udp = _run_cmd(["netstat", "-an", "-p", "udp"], timeout=1.5)
+    if raw_udp:
+        udp_count = sum(1 for ln in raw_udp.decode("utf-8", errors="replace").splitlines() if ln.startswith("udp"))
+    return {"tcp": tcp_count, "udp": udp_count}
 
 
 def collect_listening_ports(limit: int = 30) -> List[Dict[str, Any]]:
@@ -683,6 +782,18 @@ def collect_gpu(cached_name: Optional[str] = None, cached_cores: Optional[int] =
     }
 
 
+def collect_fan_status() -> str:
+    """Read fan status from IORegistry, reporting Fanless gracefully on MacBook Air."""
+    raw = _run_cmd(["ioreg", "-r", "-c", "AppleSMC"], timeout=1.5)
+    if raw:
+        text = raw.decode("utf-8", errors="replace")
+        match = re.search(r'"Fan\s*\d*"\s*=\s*(\d+)', text, re.IGNORECASE)
+        if match:
+            rpm = int(match.group(1))
+            return f"{rpm} RPM" if rpm > 0 else "0 RPM (Idle)"
+    return "Fanless"
+
+
 def collect_thermal_and_assertions() -> Dict[str, Any]:
     """Read macOS thermal pressure state and active sleep assertions (caffeinate)."""
     thermal_level = 0
@@ -731,6 +842,7 @@ def collect_thermal_and_assertions() -> Dict[str, Any]:
     return {
         "thermal": thermal_label,
         "thermal_level": thermal_level,
+        "fan": collect_fan_status(),
         "caffeinate_active": caffeinate_active,
         "prevent_idle_sleep": prevent_idle,
         "assertion_count": len(assertions),
@@ -1096,6 +1208,8 @@ class TelemetryCollector:
             "processes": {"by_cpu": [], "by_ram": [], "process_count": 0, "thread_count": 0},
         }
         self._slow_data: Dict[str, Any] = {
+            "volumes": [],
+            "smart_status": "Unknown",
             "ports": [],
             "bluetooth": [],
             "clocks": collect_world_clocks(self._config.get("timezones")),
@@ -1103,9 +1217,13 @@ class TelemetryCollector:
 
         self._last_io_mono: Optional[float] = None
         self._last_disk_rw: Optional[Tuple[int, int]] = None
+        self._last_disk_iops: Optional[Tuple[int, int]] = None
+        self._disk_session_base: Optional[Tuple[int, int]] = None
         self._last_net_io: Optional[Tuple[int, int]] = None
         self._last_swap_io: Optional[Tuple[int, int]] = None
         self._net_session_base: Optional[Tuple[int, int]] = None
+        self._peak_rx_kb_s: float = 0.0
+        self._peak_tx_kb_s: float = 0.0
 
     def _prime_counters(self) -> None:
         """Prime psutil interval-less CPU counters and I/O baselines on worker thread."""
@@ -1118,6 +1236,8 @@ class TelemetryCollector:
         swap = psutil.swap_memory()
         self._last_io_mono = time.monotonic()
         self._last_disk_rw = (disk_raw["read_bytes"], disk_raw["write_bytes"])
+        self._last_disk_iops = (disk_raw["read_count"], disk_raw["write_count"])
+        self._disk_session_base = self._last_disk_rw
         self._last_net_io = (net_raw["bytes_sent"], net_raw["bytes_recv"])
         self._last_swap_io = (int(swap.sin), int(swap.sout))
         self._net_session_base = self._last_net_io
@@ -1130,14 +1250,19 @@ class TelemetryCollector:
         mem_data = collect_memory()
 
         curr_disk = (disk_raw["read_bytes"], disk_raw["write_bytes"])
+        curr_iops = (disk_raw["read_count"], disk_raw["write_count"])
         curr_net = (net_raw["bytes_sent"], net_raw["bytes_recv"])
         curr_swap = (mem_data["swap_sin_bytes"], mem_data["swap_sout_bytes"])
         if self._net_session_base is None:
             self._net_session_base = curr_net
+        if self._disk_session_base is None:
+            self._disk_session_base = curr_disk
 
         spike_guarded = False
         read_mb_s = 0.0
         write_mb_s = 0.0
+        read_iops = 0.0
+        write_iops = 0.0
         tx_kb_s = 0.0
         rx_kb_s = 0.0
         swap_in_mb_s = 0.0
@@ -1160,14 +1285,24 @@ class TelemetryCollector:
                 tx_kb_s = round((d_tx / dt) / 1024.0, 1)
                 rx_kb_s = round((d_rx / dt) / 1024.0, 1)
 
+                if self._last_disk_iops is not None:
+                    d_riops = max(0, curr_iops[0] - self._last_disk_iops[0])
+                    d_wiops = max(0, curr_iops[1] - self._last_disk_iops[1])
+                    read_iops = round(d_riops / dt, 1)
+                    write_iops = round(d_wiops / dt, 1)
+
                 if self._last_swap_io is not None:
                     d_sin = max(0, curr_swap[0] - self._last_swap_io[0])
                     d_sout = max(0, curr_swap[1] - self._last_swap_io[1])
                     swap_in_mb_s = round((d_sin / dt) / (1024 ** 2), 2)
                     swap_out_mb_s = round((d_sout / dt) / (1024 ** 2), 2)
 
+                self._peak_rx_kb_s = max(self._peak_rx_kb_s, rx_kb_s)
+                self._peak_tx_kb_s = max(self._peak_tx_kb_s, tx_kb_s)
+
         self._last_io_mono = now_mono
         self._last_disk_rw = curr_disk
+        self._last_disk_iops = curr_iops
         self._last_net_io = curr_net
         self._last_swap_io = curr_swap
 
@@ -1178,11 +1313,17 @@ class TelemetryCollector:
             **disk_raw,
             "read_mb_s": read_mb_s,
             "write_mb_s": write_mb_s,
+            "read_iops": read_iops,
+            "write_iops": write_iops,
+            "session_read_bytes": max(0, curr_disk[0] - self._disk_session_base[0]),
+            "session_write_bytes": max(0, curr_disk[1] - self._disk_session_base[1]),
         }
         session_tx = max(0, curr_net[0] - self._net_session_base[0])
         session_rx = max(0, curr_net[1] - self._net_session_base[1])
         net_out = {
+            "primary_interface": net_raw["primary_interface"],
             "lan_ip": net_raw["lan_ip"],
+            "lan_ipv6": net_raw["lan_ipv6"],
             "interfaces": net_raw["interfaces"],
             "vpn_active": net_raw["vpn_active"],
             "vpn_interfaces": net_raw["vpn_interfaces"],
@@ -1190,18 +1331,22 @@ class TelemetryCollector:
             "rx_kb_s": rx_kb_s,
             "tx_mb_s": round(tx_kb_s / 1024.0, 2),
             "rx_mb_s": round(rx_kb_s / 1024.0, 2),
+            "peak_rx_kb_s": round(self._peak_rx_kb_s, 1),
+            "peak_tx_kb_s": round(self._peak_tx_kb_s, 1),
             "session_tx_bytes": session_tx,
             "session_rx_bytes": session_rx,
         }
         return mem_data, disk_out, net_out, spike_guarded
 
     def collect_medium_once(self) -> Dict[str, Any]:
-        """Run medium (5s) collectors: GPU, battery, thermal/assertions, and top 8 processes."""
+        """Run medium (5s) collectors: GPU, battery, thermal/fan/connections, top 8 procs."""
         procs = collect_top_processes(limit=8)
+        conns = collect_connection_counts()
         medium_payload = {
             "gpu": collect_gpu(self._gpu_name, self._gpu_cores),
             "battery": collect_battery(),
             "sensors": collect_thermal_and_assertions(),
+            "connections": conns,
             "processes": {"by_cpu": procs["by_cpu"], "by_ram": procs["by_ram"]},
             "_proc_counts": (procs["process_count"], procs["thread_count"]),
             "medium_updated_at": time.time(),
@@ -1214,12 +1359,16 @@ class TelemetryCollector:
         return medium_payload
 
     def collect_slow_once(self) -> Dict[str, Any]:
-        """Run slow (60s) collectors: listening ports, Bluetooth, and world clock config."""
+        """Run slow (60s) collectors: disk volumes/SMART, listening ports, Bluetooth, clocks."""
         cfg = load_config()
+        smart_status = collect_disk_smart()
+        volumes = collect_disk_volumes(root_smart=smart_status)
         ports = collect_listening_ports()
         bluetooth = collect_bluetooth_devices()
         clocks = collect_world_clocks(cfg.get("timezones"))
         slow_payload = {
+            "smart_status": smart_status,
+            "volumes": volumes,
             "ports": ports,
             "bluetooth": bluetooth,
             "clocks": clocks,
