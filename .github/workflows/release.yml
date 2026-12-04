@@ -1,0 +1,45 @@
+name: Release Apple Silicon DMG
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish MacStats-arm64.dmg
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+
+      - name: Create virtualenv & install dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt
+
+      - name: Verify syntax & unit tests
+        run: |
+          .venv/bin/python -m py_compile monitor.py
+          .venv/bin/python -m unittest discover -s tests -v
+
+      - name: Build MacStats.app & MacStats-arm64.dmg
+        run: ./build_dmg.sh
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/MacStats-arm64.dmg
+            dist/MacStats-arm64.dmg.sha256

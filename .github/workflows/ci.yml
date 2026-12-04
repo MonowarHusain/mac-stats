@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Apple Silicon Telemetry & Security Tests
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+
+      - name: Create virtualenv & install dependencies
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r requirements.txt
+
+      - name: Compile monitor.py & check CLI version
+        run: |
+          .venv/bin/python -m py_compile monitor.py
+          .venv/bin/python monitor.py --version
+
+      - name: Run unit tests
+        run: .venv/bin/python -m unittest discover -s tests -v
