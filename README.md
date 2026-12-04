@@ -1,5 +1,7 @@
 # mac-stats
 
+[![CI](https://github.com/MonowarHusain/mac-stats/actions/workflows/ci.yml/badge.svg)](https://github.com/MonowarHusain/mac-stats/actions/workflows/ci.yml)
+
 `mac-stats` · developed by [iMono](https://imono.pro.bd)
 
 Single-file, privacy-first macOS system telemetry (`monitor.py`) pairing a notch-safe menu bar pill with a hardened localhost web dashboard (`127.0.0.1:4598`) and 365-day SQLite WAL peak history.
@@ -24,7 +26,7 @@ Single-file, privacy-first macOS system telemetry (`monitor.py`) pairing a notch
 
 ## Comparison: `mac-stats` vs. `exelban/stats`
 
-| Feature | `mac-stats` (v1.0) | `exelban/stats` |
+| Feature | `mac-stats` (v1.1) | `exelban/stats` |
 | --- | --- | --- |
 | **Architecture** | Single-file Python (`monitor.py`) | Multi-module Swift app bundle |
 | **Menu Bar Layout** | Notch-safe single pill (`◈ 14% · 11.2G · 80%`) with per-metric toggles | Multiple separate menu bar widgets |
@@ -45,7 +47,7 @@ Single-file, privacy-first macOS system telemetry (`monitor.py`) pairing a notch
 - **Hardened HTTP Headers**: Omits `Access-Control-Allow-Origin` and sends `Content-Security-Policy: default-src 'self' 'unsafe-inline'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Cache-Control: no-store`.
 - **No Sensitive Metadata**: Reads only process `name` (never `cmdline`) and omits WAN IPs, Wi-Fi SSIDs, and Bluetooth hardware MAC addresses.
 - **XSS-Safe Dashboard**: All dynamic values in the web UI are rendered via `.textContent` / `document.createElement` / SVG DOM nodes — zero raw `innerHTML`.
-- **Single-Instance Guard**: Uses `fcntl.flock()` on `~/.mac-stats/app.lock` to prevent duplicate daemons.
+- **Single-Instance Guard**: Uses `fcntl.flock()` on `~/.mac-stats/mac-stats.lock` so duplicate launches open the active dashboard instead of spawning extra menu bar items.
 
 ---
 
@@ -53,14 +55,20 @@ Single-file, privacy-first macOS system telemetry (`monitor.py`) pairing a notch
 
 ### Install via DMG (Apple Silicon)
 
-1. Download and open `MacStats-arm64.dmg` (includes the native `--onedir` **MacStats.app** bundle, custom `MacStats.icns` squircle app icon, and adaptive Light/Dark Mode menu bar template icon), then drag **MacStats.app** into **Applications**.
-2. Because this open-source build is ad-hoc signed rather than Apple-notarized, clear the Gatekeeper quarantine flag before first launch:
+1. Download `MacStats-arm64.dmg` (and optional `MacStats-arm64.dmg.sha256`) from [GitHub Releases](https://github.com/MonowarHusain/mac-stats/releases) and verify the checksum:
+
+```bash
+shasum -a 256 -c MacStats-arm64.dmg.sha256
+```
+
+2. Open `MacStats-arm64.dmg` (includes the native `--onedir` **MacStats.app** bundle, custom `MacStats.icns` squircle app icon, and adaptive Light/Dark Mode menu bar template icon), then drag **MacStats.app** into **Applications**.
+3. Because this open-source build is ad-hoc signed rather than Apple-notarized, clear the Gatekeeper quarantine flag before first launch:
 
 ```bash
 xattr -cr /Applications/MacStats.app
 ```
 
-3. Open **MacStats.app** from Applications or Finder (runs strictly in the menu bar with `LSUIElement = true`, zero Dock icon, and full Finder `PATH` discovery).
+4. Open **MacStats.app** from Applications or Finder (runs strictly in the menu bar with `LSUIElement = true`, zero Dock icon, and full Finder `PATH` discovery).
 
 ### 1. Run Directly in Virtualenv
 
