@@ -45,7 +45,7 @@ except Exception:
     NSRunLoopCommonModes = None  # type: ignore
 
 APP_NAME = "mac-stats"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 VERSION = APP_VERSION
 APP_VENDOR = "iMono"
 APP_VENDOR_URL = "https://imono.pro.bd"
@@ -162,12 +162,78 @@ def _run_cmd(args: List[str], timeout: float = 1.5) -> Optional[bytes]:
         return None
 
 
+def parse_vm_stat(
+    text: str,
+    total_bytes: int,
+    default_page_size: int = 16384,
+) -> Optional[Dict[str, Any]]:
+    """Parse vm_stat output into Activity Monitor-calibrated RAM bytes and binary GiB."""
+    if not text or not text.strip():
+        return None
+    page_match = _VM_PAGE_SIZE_RE.search(text)
+    page_size = int(page_match.group(1)) if page_match else default_page_size
+
+    counters: Dict[str, int] = {}
+    for line in text.splitlines():
+        if ":" not in line:
+            continue
+        key, val = line.split(":", 1)
+        val_clean = val.strip().rstrip(".")
+        if val_clean.isdigit():
+            counters[key.strip().strip('"')] = int(val_clean)
+
+    required = ("Pages active", "Pages wired down", "Pages occupied by compressor")
+    if not all(k in counters for k in required):
+        return None
+
+    active_pages = counters["Pages active"]
+    wired_pages = counters["Pages wired down"]
+    compressed_pages = counters["Pages occupied by compressor"]
+    free_pages = counters.get("Pages free", 0)
+    speculative_pages = counters.get("Pages speculative", 0)
+    purgeable_pages = counters.get("Pages purgeable", 0)
+
+    if "Anonymous pages" in counters:
+        app_pages = max(0, counters["Anonymous pages"] - purgeable_pages)
+    else:
+        app_pages = active_pages
+
+    app_bytes = app_pages * page_size
+    wired_bytes = wired_pages * page_size
+    compressed_bytes = compressed_pages * page_size
+    used_bytes = app_bytes + wired_bytes + compressed_bytes
+    raw_free_bytes = (free_pages + speculative_pages) * page_size
+    free_bytes = max(0, total_bytes - used_bytes) if total_bytes > 0 else raw_free_bytes
+    used_pct = round(min(100.0, (used_bytes / float(total_bytes)) * 100.0), 1) if total_bytes > 0 else 0.0
+
+    gb_div = 1024 ** 3
+    return {
+        "page_size": page_size,
+        "app_bytes": app_bytes,
+        "wired_bytes": wired_bytes,
+        "compressed_bytes": compressed_bytes,
+        "used_bytes": used_bytes,
+        "free_bytes": free_bytes,
+        "raw_free_bytes": raw_free_bytes,
+        "active_bytes": active_pages * page_size,
+        "app_gb": round(app_bytes / gb_div, 2),
+        "wired_gb": round(wired_bytes / gb_div, 2),
+        "compressed_gb": round(compressed_bytes / gb_div, 2),
+        "used_gb": round(used_bytes / gb_div, 2),
+        "free_gb": round(free_bytes / gb_div, 2),
+        "used_pct": used_pct,
+    }
+
+
 def _read_compressed_bytes() -> int:
     """Read macOS compressed memory footprint from vm_stat."""
     raw = _run_cmd(["vm_stat"])
     if not raw:
         return 0
     text = raw.decode("utf-8", errors="replace")
+    parsed = parse_vm_stat(text, total_bytes=0, default_page_size=os.sysconf("SC_PAGESIZE"))
+    if parsed is not None:
+        return int(parsed["compressed_bytes"])
     page_match = _VM_PAGE_SIZE_RE.search(text)
     comp_match = _VM_COMPRESSED_RE.search(text)
     if not comp_match:
@@ -258,26 +324,44 @@ def collect_memory_pressure() -> Tuple[str, int]:
 
 
 def collect_memory() -> Dict[str, Any]:
-    """Collect honest macOS RAM (App, Wired, Compressed, Free GB), pressure %, and Swap."""
+    """Collect Activity Monitor-calibrated macOS RAM (App, Wired, Compressed, Used, Free) & Swap."""
     vm = psutil.virtual_memory()
     swap = psutil.swap_memory()
-    compressed = _read_compressed_bytes()
     pressure_label, pressure_raw = collect_memory_pressure()
     total = int(vm.total)
-    available = int(vm.available)
-    used_honest = max(0, total - available)
     active = int(getattr(vm, "active", 0))
-    wired = int(getattr(vm, "wired", 0))
     inactive = int(getattr(vm, "inactive", 0))
-    used_pct = round(((total - available) / total) * 100.0, 1) if total > 0 else 0.0
-
     gb_div = 1024 ** 3
-    app_bytes = max(0, used_honest - wired - compressed) if (wired + compressed) <= used_honest else active
-    app_gb = round(app_bytes / gb_div, 2)
-    wired_gb = round(wired / gb_div, 2)
-    compressed_gb = round(compressed / gb_div, 2)
-    free_gb = round(available / gb_div, 2)
-    used_gb = round(used_honest / gb_div, 2)
+
+    raw_vm = _run_cmd(["vm_stat"])
+    vm_text = raw_vm.decode("utf-8", errors="replace") if raw_vm else ""
+    parsed = parse_vm_stat(vm_text, total_bytes=total, default_page_size=os.sysconf("SC_PAGESIZE"))
+
+    if parsed is not None:
+        wired = int(parsed["wired_bytes"])
+        compressed = int(parsed["compressed_bytes"])
+        used_honest = int(parsed["used_bytes"])
+        available = int(parsed["free_bytes"])
+        used_pct = float(parsed["used_pct"])
+        app_gb = float(parsed["app_gb"])
+        wired_gb = float(parsed["wired_gb"])
+        compressed_gb = float(parsed["compressed_gb"])
+        free_gb = float(parsed["free_gb"])
+        used_gb = float(parsed["used_gb"])
+        active = int(parsed["active_bytes"])
+    else:
+        available = int(vm.available)
+        used_honest = max(0, total - available)
+        wired = int(getattr(vm, "wired", 0))
+        compressed = 0
+        used_pct = round(((total - available) / total) * 100.0, 1) if total > 0 else 0.0
+        app_bytes = max(0, used_honest - wired) if wired <= used_honest else active
+        app_gb = round(app_bytes / gb_div, 2)
+        wired_gb = round(wired / gb_div, 2)
+        compressed_gb = 0.0
+        free_gb = round(available / gb_div, 2)
+        used_gb = round(used_honest / gb_div, 2)
+
     swap_mb = round(float(swap.used) / (1024 ** 2), 1)
 
     if total > 0:
@@ -673,7 +757,7 @@ def collect_disk_raw() -> Dict[str, Any]:
 
 
 def collect_network_raw() -> Dict[str, Any]:
-    """Collect physical en* counters, local IPv4/IPv6, and active utun* VPN status."""
+    """Collect active physical interface (e.g. en0) counters, local IPv4/IPv6, and utun* VPN status."""
     per_nic = psutil.net_io_counters(pernic=True) or {}
     if_stats = psutil.net_if_stats() or {}
     if_addrs = psutil.net_if_addrs() or {}
@@ -685,11 +769,9 @@ def collect_network_raw() -> Dict[str, Any]:
     lan_ipv6: Optional[str] = None
     primary_iface: Optional[str] = None
 
-    for nic, counters in per_nic.items():
+    for nic in per_nic:
         if not nic.startswith("en"):
             continue
-        bytes_sent += int(counters.bytes_sent)
-        bytes_recv += int(counters.bytes_recv)
         stats = if_stats.get(nic)
         if stats and stats.isup:
             active_en.append(nic)
@@ -705,8 +787,15 @@ def collect_network_raw() -> Dict[str, Any]:
         if lan_ip:
             break
 
-    if primary_iface is None and ordered_en:
-        primary_iface = ordered_en[0]
+    if primary_iface is None:
+        if ordered_en:
+            primary_iface = ordered_en[0]
+        elif "en0" in per_nic:
+            primary_iface = "en0"
+
+    if primary_iface and primary_iface in per_nic:
+        bytes_sent = int(per_nic[primary_iface].bytes_sent)
+        bytes_recv = int(per_nic[primary_iface].bytes_recv)
 
     if primary_iface:
         fallback_v6: Optional[str] = None
@@ -2315,7 +2404,7 @@ DASHBOARD_HTML = """<!doctype html>
         <span class="brand-mark">◈</span>
         <span class="mono">MAC-STATS // SYSTEM TELEMETRY</span>
         <a class="brand-vendor mono" href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">by iMono</a>
-        <span class="pill mono" id="app-version">v1.0.0</span>
+        <span class="pill mono" id="app-version">v1.1.0</span>
         <span class="pill mono" id="host-badge">127.0.0.1:4598</span>
       </div>
       <div class="top-actions">
@@ -2579,7 +2668,7 @@ DASHBOARD_HTML = """<!doctype html>
       </section>
     </main>
     <footer class="footer mono">
-      <span>mac-stats v1.0.0 · developed by <a href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">iMono</a> · MIT License</span>
+      <span>mac-stats v1.1.0 · developed by <a href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">iMono</a> · MIT License</span>
       <span>100% local · 127.0.0.1</span>
     </footer>
   </div>
@@ -3058,7 +3147,7 @@ DASHBOARD_HTML = """<!doctype html>
       function render(data) {
         lastData = data;
         syncSettingsUI(data.config);
-        el("app-version").textContent = "v" + String(data.version || "1.0.0");
+        el("app-version").textContent = "v" + String(data.version || "1.1.0");
         el("host-badge").textContent = window.location.host || "127.0.0.1:4598";
         el("updated-at").textContent = "SYNC " + new Date((data.timestamp || 0) * 1000).toLocaleTimeString();
 
