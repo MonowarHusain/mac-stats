@@ -2017,100 +2017,138 @@ DASHBOARD_HTML = """<!doctype html>
   <style>
     :root,
     html[data-theme="light"] {
-      --bg: #f5f5f7;
-      --card: #ffffff;
-      --inner: #f5f5f7;
-      --glass: rgba(255, 255, 255, 0.80);
+      --bg: #FBFBFD;
+      --card: #FFFFFF;
+      --inner: #F5F5F7;
+      --glass: rgba(251, 251, 253, 0.82);
       --border: rgba(0, 0, 0, 0.08);
-      --border-strong: #d2d2d7;
-      --text: #1d1d1f;
-      --muted: #6e6e73;
-      --dim: #86868b;
-      --cyan: #007aff;
-      --green: #34c759;
-      --amber: #ff9500;
-      --crimson: #ff3b30;
-      --violet: #5856d6;
-      --track: #e8e8ed;
-      --seg-bg: rgba(0, 0, 0, 0.06);
-      --seg-active: #ffffff;
+      --border-strong: rgba(0, 0, 0, 0.16);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+      --text: #1D1D1F;
+      --muted: #6E6E73;
+      --dim: #8E8E93;
+      --cyan: #007AFF;
+      --green: #34C759;
+      --amber: #FF9500;
+      --crimson: #FF3B30;
+      --violet: #5856D6;
+      --track: rgba(0, 0, 0, 0.06);
+      --seg-bg: rgba(0, 0, 0, 0.05);
+      --seg-active: #FFFFFF;
     }
     html[data-theme="dark"] {
-      --bg: #000000;
-      --card: #1c1c1e;
-      --inner: #141416;
-      --glass: rgba(28, 28, 30, 0.80);
-      --border: rgba(255, 255, 255, 0.10);
+      --bg: #0B0B0D;
+      --card: #141417;
+      --inner: #0B0B0D;
+      --glass: rgba(11, 11, 13, 0.82);
+      --border: rgba(255, 255, 255, 0.08);
       --border-strong: rgba(255, 255, 255, 0.18);
-      --text: #f5f5f7;
-      --muted: #98989d;
-      --dim: #86868b;
-      --cyan: #0a84ff;
-      --green: #34c759;
-      --amber: #ff9500;
-      --crimson: #ff3b30;
-      --violet: #5e5ce6;
-      --track: #2c2c2e;
-      --seg-bg: rgba(255, 255, 255, 0.09);
-      --seg-active: #2c2c2e;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --text: #F5F5F7;
+      --muted: #A1A1A6;
+      --dim: #7C7C82;
+      --cyan: #007AFF;
+      --green: #34C759;
+      --amber: #FF9500;
+      --crimson: #FF3B30;
+      --violet: #5E5CE6;
+      --track: rgba(255, 255, 255, 0.08);
+      --seg-bg: rgba(255, 255, 255, 0.08);
+      --seg-active: #2C2C30;
     }
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      box-shadow: none !important;
-      text-shadow: none !important;
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
     body {
       background: var(--bg);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
       font-size: 13px;
       line-height: 1.45;
       font-variant-numeric: tabular-nums;
       -webkit-font-smoothing: antialiased;
-      padding: 14px 16px 24px 16px;
     }
     .mono {
       font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
       font-variant-numeric: tabular-nums;
     }
-    .shell {
-      max-width: 1280px;
-      margin: 0 auto;
+    .nav-wrap {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--glass);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 1px solid var(--border);
     }
     .topbar {
-      position: sticky;
-      top: 10px;
-      z-index: 30;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 10px 18px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      background: var(--glass);
-      -webkit-backdrop-filter: saturate(180%) blur(20px);
-      backdrop-filter: saturate(180%) blur(20px);
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      padding: 10px 16px;
-      margin-bottom: 14px;
+      gap: 12px;
     }
     .brand {
       display: flex;
       align-items: center;
-      flex-wrap: wrap;
       gap: 8px;
       font-weight: 600;
+      font-size: 14px;
       letter-spacing: -0.015em;
     }
-    .brand-mark { color: var(--cyan); font-size: 15px; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+    .nav-links a:hover { color: var(--text); }
+    @media (max-width: 820px) { .nav-links { display: none; } }
+    .shell {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 16px 18px 28px 18px;
+    }
+    .status-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+      scroll-margin-top: 70px;
+    }
+    @media (max-width: 900px) { .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 520px) { .kpi-strip { grid-template-columns: 1fr; } }
+    .sum-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 13px 15px;
+      box-shadow: var(--shadow);
+    }
+    .sum-lbl { font-size: 11px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+    .sum-val { font-size: 22px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.15; }
+    .sum-sub { font-size: 11px; color: var(--dim); margin-top: 3px; }
     .pill {
       display: inline-flex;
       align-items: center;
       gap: 5px;
       border: 1px solid var(--border);
-      background: var(--inner);
+      background: var(--card);
       border-radius: 980px;
       padding: 3px 9px;
       font-size: 11px;
@@ -2120,12 +2158,7 @@ DASHBOARD_HTML = """<!doctype html>
     .pill-ok { color: var(--green); border-color: rgba(52, 199, 89, 0.35); }
     .pill-amber { color: var(--amber); border-color: rgba(255, 149, 0, 0.35); }
     .pill-crimson { color: var(--crimson); border-color: rgba(255, 59, 48, 0.35); }
-    .dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: currentColor;
-    }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
     .top-actions {
       display: flex;
       align-items: center;
@@ -2135,8 +2168,11 @@ DASHBOARD_HTML = """<!doctype html>
       color: var(--muted);
     }
     .btn {
-      background: var(--seg-bg);
-      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--card);
+      color: var(--text);
       border: 1px solid var(--border);
       border-radius: 980px;
       padding: 4px 11px;
@@ -2144,8 +2180,8 @@ DASHBOARD_HTML = """<!doctype html>
       font-weight: 600;
       cursor: pointer;
     }
-    .btn:hover { color: var(--text); border-color: var(--border-strong); }
-    .btn.active { background: var(--seg-active); color: var(--text); border-color: var(--cyan); }
+    .btn:hover { border-color: var(--border-strong); }
+    .btn.active { background: var(--cyan); color: #FFFFFF; border-color: var(--cyan); }
     .input {
       background: var(--inner);
       color: var(--text);
@@ -2157,60 +2193,41 @@ DASHBOARD_HTML = """<!doctype html>
     .settings-drawer {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 20px;
+      border-radius: 16px;
       padding: 14px 16px;
       margin-bottom: 14px;
+      box-shadow: var(--shadow);
       display: grid;
       grid-template-columns: repeat(12, minmax(0, 1fr));
       gap: 12px;
       align-items: center;
     }
     .settings-drawer.hidden { display: none; }
-    .set-group {
-      grid-column: span 4;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    @media (max-width: 960px) {
-      .set-group { grid-column: span 12; }
-    }
-    .set-label {
-      font-size: 10.5px;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--dim);
-      font-weight: 600;
-    }
-    .set-row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-    }
+    .set-group { grid-column: span 4; display: flex; flex-direction: column; gap: 6px; }
+    @media (max-width: 960px) { .set-group { grid-column: span 12; } }
+    .set-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim); font-weight: 600; }
+    .set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
     .grid {
       display: grid;
-      grid-template-columns: repeat(12, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 14px;
     }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
     .card {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 20px;
+      border-radius: 16px;
       padding: 16px;
+      box-shadow: var(--shadow);
       display: flex;
       flex-direction: column;
-      scroll-margin-top: 72px;
+      scroll-margin-top: 68px;
+      min-width: 0;
     }
-    .card:target {
-      border-color: var(--cyan);
-    }
-    .col-3 { grid-column: span 3; }
-    .col-4 { grid-column: span 4; }
-    .col-6 { grid-column: span 6; }
-    .col-12 { grid-column: span 12; }
-    @media (max-width: 1120px) { .col-3 { grid-column: span 6; } }
-    @media (max-width: 860px) { .col-3, .col-4, .col-6 { grid-column: span 12; } }
+    .card:target { border-color: var(--cyan); }
+    .col-3, .col-4, .col-6 { grid-column: span 1; }
+    .col-12 { grid-column: span 2; }
+    @media (max-width: 860px) { .col-12 { grid-column: span 1; } }
     .card-head {
       display: flex;
       align-items: center;
@@ -2220,33 +2237,17 @@ DASHBOARD_HTML = """<!doctype html>
       padding-bottom: 8px;
       border-bottom: 1px solid var(--border);
     }
-    .card-title {
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-      color: var(--muted);
-    }
+    .card-title { font-size: 13px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
     .card-sub { font-size: 11px; color: var(--dim); }
-    .kpi {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 9px;
-    }
-    .kpi-value {
-      font-size: 24px;
-      font-weight: 700;
-      letter-spacing: -0.03em;
-      line-height: 1.1;
-    }
+    .kpi { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
+    .kpi-value { font-size: 24px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; }
     .kpi-meta { font-size: 11px; color: var(--muted); text-align: right; }
     .spark-wrap {
       width: 100%;
       height: 44px;
       background: var(--inner);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 10px;
       margin-bottom: 10px;
       overflow: hidden;
     }
@@ -2267,115 +2268,54 @@ DASHBOARD_HTML = """<!doctype html>
     .seg-comp { background: var(--violet); }
     .seg-swap { background: var(--crimson); }
     .seg-batt { background: var(--green); }
-    .kv-list {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 6px 8px;
-    }
+    .kv-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; }
     .kv {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 5px;
-      padding: 6px 8px;
+      padding: 6px 9px;
       background: var(--inner);
       border: 1px solid var(--border);
       border-radius: 10px;
     }
-    .kv-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      color: var(--muted);
-      font-size: 11px;
-      white-space: nowrap;
-    }
+    .kv-label { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; white-space: nowrap; }
     .swatch { width: 6px; height: 6px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
     .kv-val { font-size: 11px; font-weight: 600; color: var(--text); text-align: right; }
-    .core-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
-      gap: 5px;
-      margin-top: 10px;
-    }
-    .core-cell {
-      background: var(--inner);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 5px 6px;
-    }
-    .core-head {
-      display: flex;
-      justify-content: space-between;
-      font-size: 10px;
-      color: var(--muted);
-      margin-bottom: 3px;
-    }
+    .core-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 5px; margin-top: 10px; }
+    .core-cell { background: var(--inner); border: 1px solid var(--border); border-radius: 8px; padding: 5px 6px; }
+    .core-head { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); margin-bottom: 3px; }
     .core-bar { height: 3px; background: var(--track); border-radius: 980px; overflow: hidden; }
     .core-fill { height: 100%; background: var(--cyan); }
     .sub-block { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--border); }
-    .sub-head {
-      display: flex;
-      justify-content: space-between;
-      font-size: 11px;
-      color: var(--muted);
-      margin-bottom: 4px;
-    }
-    .vol-list, .bt-list, .clock-list {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-    }
+    .sub-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .vol-list, .bt-list, .clock-list { display: flex; flex-direction: column; gap: 7px; }
     .vol-item, .bt-item, .clock-item {
       background: var(--inner);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 10px;
       padding: 8px 10px;
     }
-    .vol-top, .bt-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 11px;
-      margin-bottom: 5px;
-    }
+    .vol-top, .bt-top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-bottom: 5px; }
     .bt-sub { font-size: 11px; color: var(--dim); margin-top: 3px; }
-    .clock-item {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-    }
+    .clock-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .clock-city { font-weight: 600; font-size: 12px; }
     .clock-meta { font-size: 11px; color: var(--dim); }
     .clock-right { display: flex; align-items: center; gap: 8px; }
     .clock-time { font-size: 14px; font-weight: 600; color: var(--text); }
-    .clock-form {
-      display: flex;
-      gap: 6px;
-      margin-top: 9px;
-      padding-top: 8px;
-      border-top: 1px solid var(--border);
-    }
+    .clock-form { display: flex; gap: 6px; margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--border); }
     .clock-err { font-size: 11px; color: var(--crimson); margin-top: 4px; }
     .controls {
       display: inline-flex;
       align-items: center;
-      gap: 3px;
+      gap: 2px;
       flex-wrap: wrap;
       background: var(--seg-bg);
       padding: 3px;
       border-radius: 980px;
     }
-    .controls .btn {
-      border: none;
-      background: transparent;
-      padding: 3px 9px;
-    }
-    .controls .btn.active {
-      background: var(--seg-active);
-      color: var(--text);
-    }
+    .controls .btn { border: none; background: transparent; color: var(--muted); padding: 3px 9px; }
+    .controls .btn.active { background: var(--seg-active); color: var(--text); }
     .hist-chart {
       display: flex;
       align-items: flex-end;
@@ -2384,7 +2324,7 @@ DASHBOARD_HTML = """<!doctype html>
       padding: 10px 10px 6px 10px;
       background: var(--inner);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 10px;
       overflow-x: auto;
     }
     .hist-bar-col {
@@ -2405,13 +2345,7 @@ DASHBOARD_HTML = """<!doctype html>
     .hist-summary { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 9px; font-size: 11px; color: var(--muted); }
     table { width: 100%; border-collapse: collapse; }
     th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
-    th {
-      font-size: 10.5px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--dim);
-    }
+    th { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--dim); }
     td.num, th.num { text-align: right; }
     tbody tr:last-child td { border-bottom: none; }
     .truncate { max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2421,51 +2355,93 @@ DASHBOARD_HTML = """<!doctype html>
       padding: 9px 11px;
       background: var(--inner);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 10px;
     }
     .brand-vendor {
       font-size: 11px;
-      color: var(--dim);
+      color: var(--muted);
+      background: var(--inner);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1px 6px;
       text-decoration: none;
     }
-    .brand-vendor:hover { color: var(--muted); }
+    .brand-vendor:hover { color: var(--text); }
     .footer {
-      margin-top: 16px;
-      padding-top: 12px;
+      margin-top: 18px;
+      padding-top: 14px;
       border-top: 1px solid var(--border);
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
       justify-content: space-between;
       align-items: center;
-      font-size: 11px;
-      color: var(--dim);
+      font-size: 11.5px;
+      color: var(--muted);
     }
-    .footer a { color: var(--muted); text-decoration: none; }
-    .footer a:hover { color: var(--text); }
+    .footer a { color: var(--text); font-weight: 500; text-decoration: none; }
+    .footer a:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
-  <div class="shell">
+  <div class="nav-wrap">
     <header class="topbar">
       <div class="brand">
-        <span class="brand-mark">◈</span>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2L22 12L12 22L2 12Z"></path>
+          <path d="M6 12H9L11 8.5L13 15.5L15 12H18"></path>
+        </svg>
         <span>mac-stats</span>
         <a class="brand-vendor" href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">by iMono</a>
         <span class="pill mono" id="app-version">v1.1.0</span>
-        <span class="pill mono" id="host-badge">127.0.0.1:4598</span>
       </div>
+      <nav class="nav-links" aria-label="Dashboard sections">
+        <a href="#overview">Overview</a>
+        <a href="#battery">Power</a>
+        <a href="#ram">Memory</a>
+        <a href="#network">Network</a>
+        <a href="#history">History</a>
+      </nav>
+      <div class="top-actions">
+        <span class="pill mono pill-ok" id="conn-pill"><span class="dot"></span><span id="host-badge">127.0.0.1:4598</span> · <span id="conn-label">LIVE 1.5s</span></span>
+        <button type="button" class="btn" id="theme-toggle" aria-label="Toggle Light and Dark mode"></button>
+        <button type="button" class="btn" id="btn-refresh">Refresh</button>
+        <button type="button" class="btn" id="btn-settings">Settings</button>
+      </div>
+    </header>
+  </div>
+  <div class="shell">
+    <div class="status-strip">
       <div class="top-actions">
         <span class="pill mono pill-ok" id="thermal-pill">THERMAL: NOMINAL</span>
         <span class="pill mono" id="fan-pill">FAN: --</span>
         <span class="pill mono" id="caff-pill">CAFFEINATE: OFF</span>
-        <span class="pill mono pill-ok" id="conn-pill"><span class="dot"></span><span id="conn-label">LIVE · 1.5s</span></span>
-        <button type="button" class="btn" id="theme-toggle" aria-label="Toggle theme">Dark</button>
-        <button type="button" class="btn" id="btn-settings">Settings</button>
-        <button type="button" class="btn" id="btn-refresh">Refresh</button>
-        <span class="mono" id="updated-at">--:--:--</span>
       </div>
-    </header>
+      <span class="mono" style="font-size:11px;color:var(--muted)" id="updated-at">--:--:--</span>
+    </div>
+
+    <section class="kpi-strip" id="overview">
+      <div class="sum-card">
+        <div class="sum-lbl">CPU Load</div>
+        <div class="sum-val mono" id="sum-cpu">--%</div>
+        <div class="sum-sub mono" id="sum-cpu-sub">Load --</div>
+      </div>
+      <div class="sum-card">
+        <div class="sum-lbl">Signed Power Flow</div>
+        <div class="sum-val mono" id="sum-batt">--%</div>
+        <div class="sum-sub mono" id="sum-batt-sub">--</div>
+      </div>
+      <div class="sum-card">
+        <div class="sum-lbl">Memory (vm_stat)</div>
+        <div class="sum-val mono" id="sum-ram">--G</div>
+        <div class="sum-sub mono" id="sum-ram-sub">--% used</div>
+      </div>
+      <div class="sum-card">
+        <div class="sum-lbl">Active Network (en0)</div>
+        <div class="sum-val mono" id="sum-net">-- KB/s</div>
+        <div class="sum-sub mono" id="sum-net-sub">↑ -- KB/s</div>
+      </div>
+    </section>
 
     <section class="settings-drawer hidden" id="settings-drawer">
       <div class="set-group">
@@ -2670,7 +2646,7 @@ DASHBOARD_HTML = """<!doctype html>
         <div class="clock-err mono" id="tz-err"></div>
       </section>
 
-      <section class="card col-12">
+      <section class="card col-12" id="history">
         <div class="card-head">
           <span class="card-title">365-Day Peak History</span>
           <div class="controls">
@@ -2716,9 +2692,9 @@ DASHBOARD_HTML = """<!doctype html>
         </table>
       </section>
     </main>
-    <footer class="footer mono">
-      <span>mac-stats v1.1.0 · developed by <a href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">iMono</a> · MIT License</span>
-      <span>100% local · 127.0.0.1</span>
+    <footer class="footer">
+      <span>mac-stats v1.1.0 &bull; Air-Gapped Localhost &bull; MIT License &bull; Built by Monowar Husain &middot; <a href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">iMono</a></span>
+      <span class="mono">100% offline &middot; 127.0.0.1</span>
     </footer>
   </div>
 
@@ -2738,7 +2714,25 @@ DASHBOARD_HTML = """<!doctype html>
       var el = function (id) { return document.getElementById(id); };
       function syncThemeBtn() {
         var cur = document.documentElement.getAttribute("data-theme") || "light";
-        el("theme-toggle").textContent = cur === "dark" ? "Light" : "Dark";
+        var btn = el("theme-toggle");
+        clearNode(btn);
+        var svg = document.createElementNS(SVG_NS, "svg");
+        svg.setAttribute("width", "13");
+        svg.setAttribute("height", "13");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "1.5");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        var p = document.createElementNS(SVG_NS, "path");
+        p.setAttribute("d", cur === "dark"
+          ? "M12 3v2M12 19v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M3 12h2M19 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"
+          : "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z");
+        svg.appendChild(p);
+        btn.appendChild(svg);
+        var txt = document.createTextNode(cur === "dark" ? "Light" : "Dark");
+        btn.appendChild(txt);
       }
       syncThemeBtn();
       el("theme-toggle").addEventListener("click", function () {
@@ -2784,16 +2778,23 @@ DASHBOARD_HTML = """<!doctype html>
           var vals = s.values;
           if (!vals.length) return;
           var pts = [];
+          var firstX = w;
           for (var i = 0; i < vals.length; i++) {
             var x = vals.length === 1 ? w : ((MAX_POINTS - vals.length + i) / (MAX_POINTS - 1)) * w;
+            if (i === 0) firstX = x;
             var r = Math.max(0, Math.min(1, vals[i] / peak));
             var y = (h - pad) - r * (h - pad * 2);
             pts.push(x.toFixed(1) + "," + y.toFixed(1));
           }
+          var area = document.createElementNS(SVG_NS, "polygon");
+          area.setAttribute("fill", s.color);
+          area.setAttribute("fill-opacity", "0.10");
+          area.setAttribute("points", firstX.toFixed(1) + "," + h + " " + pts.join(" ") + " " + w + "," + h);
+          svg.appendChild(area);
           var poly = document.createElementNS(SVG_NS, "polyline");
           poly.setAttribute("fill", "none");
           poly.setAttribute("stroke", s.color);
-          poly.setAttribute("stroke-width", "1.65");
+          poly.setAttribute("stroke-width", "1.5");
           poly.setAttribute("points", pts.join(" "));
           svg.appendChild(poly);
         });
@@ -3243,6 +3244,8 @@ DASHBOARD_HTML = """<!doctype html>
         el("cpu-total").textContent = cpuTot.toFixed(1) + "%";
         var load = cpu.load_avg || [0, 0, 0];
         el("cpu-load").textContent = "Load " + load.map(function (x) { return Number(x).toFixed(2); }).join(" · ");
+        el("sum-cpu").textContent = cpuTot.toFixed(1) + "%";
+        el("sum-cpu-sub").textContent = "Load " + load.map(function (x) { return Number(x).toFixed(2); }).join(" · ");
         el("cpu-us").textContent = Number(cpu.user_percent || 0).toFixed(1) + " / " + Number(cpu.system_percent || 0).toFixed(1) + "%";
         el("cpu-idle").textContent = Number(cpu.idle_percent || 0).toFixed(1) + "%";
         el("cpu-uptime").textContent = String(cpu.uptime_text || fmtUptime(data.uptime_seconds));
@@ -3291,6 +3294,8 @@ DASHBOARD_HTML = """<!doctype html>
 
         el("mem-used").textContent = ramPct.toFixed(1) + "% · " + Number(mem.used_gb || 0).toFixed(2) + "G";
         el("mem-avail").textContent = Number(mem.free_gb || 0).toFixed(2) + "G free / " + fmtGiB(totalMem);
+        el("sum-ram").textContent = Number(mem.used_gb || 0).toFixed(2) + "G";
+        el("sum-ram-sub").textContent = ramPct.toFixed(1) + "% used · " + Number(mem.free_gb || 0).toFixed(2) + "G free";
         el("mem-bar-used-lbl").textContent = "Used " + ramPct.toFixed(1) + "% (" + Number(mem.used_gb || 0).toFixed(2) + "G)";
         el("mem-bar-free-lbl").textContent = "Free " + freePct.toFixed(1) + "% (" + Number(mem.free_gb || 0).toFixed(2) + "G)";
         el("mem-app").textContent = Number(mem.app_gb || 0).toFixed(2) + "G";
@@ -3312,6 +3317,8 @@ DASHBOARD_HTML = """<!doctype html>
         renderSpark("spark-net", [{ values: rings.rx, color: "#007aff" }, { values: rings.tx, color: "#ff9500" }], 0);
         el("net-rate").textContent = fmtRateKB(Number(net.rx_kb_s || 0));
         el("net-iface").textContent = String(net.primary_interface || "--") + " · " + String(net.lan_ip || "Offline");
+        el("sum-net").textContent = fmtRateKB(Number(net.rx_kb_s || 0));
+        el("sum-net-sub").textContent = "↑ " + fmtRateKB(Number(net.tx_kb_s || 0)) + " · " + String(net.primary_interface || "--");
         el("net-rx").textContent = fmtRateKB(Number(net.rx_kb_s || 0));
         el("net-tx").textContent = fmtRateKB(Number(net.tx_kb_s || 0));
         el("net-peak").textContent = fmtRateKB(Number(net.peak_rx_kb_s || 0)) + " / " + fmtRateKB(Number(net.peak_tx_kb_s || 0));
@@ -3343,6 +3350,8 @@ DASHBOARD_HTML = """<!doctype html>
           el("pwr-card-title").textContent = "System Uptime & Sensors";
           el("batt-pct").textContent = fmtUptime(data.uptime_seconds);
           el("batt-source").textContent = "Desktop · AC Power";
+          el("sum-batt").textContent = "AC Only";
+          el("sum-batt-sub").textContent = "Uptime " + fmtUptime(data.uptime_seconds);
           el("bar-batt").style.width = "100%";
           battBadge.textContent = "AC ONLY";
           battBadge.classList.add("pill-ok");
@@ -3362,6 +3371,8 @@ DASHBOARD_HTML = """<!doctype html>
           var stateLbl = String(batt.status || batt.state_label || "Discharging");
           el("batt-pct").textContent = bPct.toFixed(0) + "% (" + pwBadge + ")";
           el("batt-source").textContent = String(batt.source || "Battery") + " · " + String(batt.time_remaining || "--");
+          el("sum-batt").textContent = pwBadge;
+          el("sum-batt-sub").textContent = bPct.toFixed(0) + "% · " + stateLbl;
           el("bar-batt").style.width = bPct.toFixed(1) + "%";
           battBadge.textContent = stateLbl.toUpperCase() + " · " + pwBadge;
           if (pw > 0.05 || batt.charging) battBadge.classList.add("pill-ok");
