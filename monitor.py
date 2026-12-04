@@ -8,6 +8,8 @@ import fcntl
 import gc
 import heapq
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 import os
 import plistlib
 import re
@@ -69,6 +71,26 @@ def resource_path(rel_path: str) -> Path:
     return base / rel_path
 
 
+LOGGER = logging.getLogger("mac-stats")
+
+
+def configure_logging() -> logging.Logger:
+    """Configure rotating file logger at ~/.mac-stats/mac-stats.log."""
+    LOCK_DIR.mkdir(parents=True, exist_ok=True)
+    if not any(isinstance(h, RotatingFileHandler) for h in LOGGER.handlers):
+        handler = RotatingFileHandler(
+            LOG_FILE,
+            maxBytes=1_048_576,
+            backupCount=2,
+            encoding="utf-8",
+        )
+        handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+        LOGGER.addHandler(handler)
+    LOGGER.setLevel(logging.INFO)
+    LOGGER.propagate = False
+    return LOGGER
+
+
 _ensure_macos_path()
 BIND_HOST = "127.0.0.1"
 DEFAULT_PORT = 4598
@@ -84,7 +106,8 @@ SLOW_INTERVAL_SEC = 60.0
 SPIKE_GUARD_MAX_DT_SEC = 10.0
 MIN_DT_SEC = 0.5
 LOCK_DIR = Path.home() / ".mac-stats"
-LOCK_FILE = LOCK_DIR / "app.lock"
+LOCK_FILE = LOCK_DIR / "mac-stats.lock"
+LOG_FILE = LOCK_DIR / "mac-stats.log"
 CONFIG_FILE = LOCK_DIR / "config.json"
 HISTORY_DB = LOCK_DIR / "history.db"
 HISTORY_RETENTION_DAYS = 365
@@ -3588,6 +3611,10 @@ class MacStatsApp(rumps.App):
             f"Open Dashboard ({BIND_HOST}:{self.port})",
             callback=self._open_dashboard,
         )
+        self.logs_item = rumps.MenuItem(
+            "Open Logs Folder",
+            callback=self._on_open_logs,
+        )
         self.about_item = rumps.MenuItem(
             f"About {APP_NAME} · {APP_VENDOR}",
             callback=self._on_about,
@@ -3617,6 +3644,7 @@ class MacStatsApp(rumps.App):
             self.launch_login_item,
             rumps.separator,
             self.dashboard_item,
+            self.logs_item,
             self.about_item,
             self.quit_item,
         ]
@@ -3999,6 +4027,10 @@ class MacStatsApp(rumps.App):
     def _open_dashboard(self, _sender: Any) -> None:
         webbrowser.open(f"http://{BIND_HOST}:{self.port}")
 
+    def _on_open_logs(self, _sender: Any) -> None:
+        LOCK_DIR.mkdir(parents=True, exist_ok=True)
+        subprocess.Popen(["open", str(LOCK_DIR)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def _on_about(self, _sender: Any) -> None:
         message = (
             f"Air-gapped macOS system telemetry\n"
@@ -4109,10 +4141,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.uninstall_agent:
         return uninstall_launch_agent()
 
-    guard = SingleInstanceGuard()
+    configure_logging()
+    guard = SingleInstanceGuard(LOCK_FILE)
     if not guard.acquire():
-        print("mac-stats is already running.", file=sys.stderr)
-        return 1
+        LOGGER.info("Duplicate instance detected via %s; opening dashboard.", LOCK_FILE)
+        if not args.once:
+            webbrowser.open(f"http://{BIND_HOST}:{args.port}")
+        return 0
+
+    LOGGER.info(
+        "Starting %s v%s (pid=%d, frozen=%s)",
+        APP_NAME,
+        APP_VERSION,
+        os.getpid(),
+        getattr(sys, "frozen", False),
+    )
 
     collector = TelemetryCollector()
     collector.start()
