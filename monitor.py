@@ -4003,12 +4003,17 @@ class MacStatsApp(rumps.App):
 
 def install_launch_agent(port: int = DEFAULT_PORT) -> int:
     """Write and bootstrap ~/Library/LaunchAgents/com.imono.mac-stats.plist."""
-    script_path = str(Path(__file__).resolve())
-    python_path = str(Path(sys.executable).resolve())
     LOCK_DIR.mkdir(parents=True, exist_ok=True)
     LAUNCH_AGENT_PLIST.parent.mkdir(parents=True, exist_ok=True)
 
-    prog_args = [python_path, script_path]
+    if getattr(sys, "frozen", False):
+        prog_args = [sys.executable]
+        work_dir = str(Path(sys.executable).resolve().parent)
+    else:
+        script_path = os.path.abspath(__file__)
+        prog_args = [sys.executable, script_path]
+        work_dir = os.path.dirname(script_path)
+
     if port != DEFAULT_PORT:
         prog_args.extend(["--port", str(port)])
 
@@ -4017,7 +4022,7 @@ def install_launch_agent(port: int = DEFAULT_PORT) -> int:
         "ProgramArguments": prog_args,
         "RunAtLoad": True,
         "KeepAlive": {"SuccessfulExit": False},
-        "WorkingDirectory": str(Path(__file__).resolve().parent),
+        "WorkingDirectory": work_dir,
         "StandardOutPath": str(LOCK_DIR / "stdout.log"),
         "StandardErrorPath": str(LOCK_DIR / "stderr.log"),
     }
