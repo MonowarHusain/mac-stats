@@ -23,8 +23,8 @@ if ! "$PYTHON_BIN" -m PyInstaller --version >/dev/null 2>&1; then
   "$PIP_BIN" install --quiet pyinstaller
 fi
 
-if [[ ! -f "$ROOT_DIR/assets/MacStats.icns" || ! -f "$ROOT_DIR/assets/menubarTemplate.png" || ! -f "$ROOT_DIR/assets/menubarTemplate@2x.png" ]]; then
-  echo "Generating MacStats.icns and menu bar template assets..."
+if [[ ! -f "$ROOT_DIR/assets/MacStats.icns" || ! -f "$ROOT_DIR/assets/menubarTemplate.png" || ! -f "$ROOT_DIR/assets/menubarTemplate@2x.png" || ! -f "$ROOT_DIR/assets/dmg-background.png" ]]; then
+  echo "Generating MacStats.icns, menu bar template, and DMG assets..."
   "$PYTHON_BIN" "$ROOT_DIR/scripts/generate_icon.py"
 fi
 
@@ -62,18 +62,37 @@ set_plist_key() {
 
 set_plist_key "CFBundleIconFile" "string" "MacStats.icns"
 set_plist_key "LSUIElement" "bool" "true"
-set_plist_key "CFBundleShortVersionString" "string" "1.0.0"
-set_plist_key "CFBundleVersion" "string" "1.0.0"
+set_plist_key "CFBundleShortVersionString" "string" "1.1.0"
+set_plist_key "CFBundleVersion" "string" "1.1.0"
 set_plist_key "NSHumanReadableCopyright" "string" "Copyright (c) 2026 Monowar Husain · iMono"
 
 codesign --force --deep --sign - "$APP_BUNDLE"
 
-rm -rf "$DMG_ROOT"
+rm -rf "$DMG_ROOT" "$DMG_PATH" "${DMG_PATH}.sha256"
 mkdir -p "$DMG_ROOT"
 ditto "$APP_BUNDLE" "$DMG_ROOT/MacStats.app"
-ln -s /Applications "$DMG_ROOT/Applications"
 
-hdiutil create -volname "MacStats" -srcfolder "$DMG_ROOT" -ov -format UDZO "$DMG_PATH"
+if command -v create-dmg >/dev/null 2>&1; then
+  create-dmg \
+    --volname "MacStats" \
+    --volicon "$ROOT_DIR/assets/MacStats.icns" \
+    --background "$ROOT_DIR/assets/dmg-background.png" \
+    --window-pos 200 120 \
+    --window-size 600 360 \
+    --icon-size 96 \
+    --icon "MacStats.app" 160 185 \
+    --hide-extension "MacStats.app" \
+    --app-drop-link 440 185 \
+    "$DMG_PATH" \
+    "$DMG_ROOT"
+else
+  ln -s /Applications "$DMG_ROOT/Applications"
+  hdiutil create -volname "MacStats" -srcfolder "$DMG_ROOT" -ov -format UDZO "$DMG_PATH"
+fi
+
 rm -rf "$DMG_ROOT"
+hdiutil verify "$DMG_PATH"
+(cd "$(dirname "$DMG_PATH")" && shasum -a 256 "$(basename "$DMG_PATH")" > "$(basename "$DMG_PATH").sha256")
 
 echo "Built DMG: $(ls -lh "$DMG_PATH" | awk '{print $5, $9}')"
+echo "SHA-256:   $(cat "${DMG_PATH}.sha256")"

@@ -13,6 +13,9 @@ from AppKit import (  # type: ignore
     NSBitmapImageRep,
     NSCalibratedRGBColorSpace,
     NSColor,
+    NSFont,
+    NSFontAttributeName,
+    NSForegroundColorAttributeName,
     NSGradient,
     NSGraphicsContext,
     NSLineCapStyleRound,
@@ -20,7 +23,7 @@ from AppKit import (  # type: ignore
     NSLineJoinStyleRound,
     NSPNGFileType,
 )
-from Foundation import NSMakePoint, NSMakeRect  # type: ignore
+from Foundation import NSAttributedString, NSMakePoint, NSMakeRect  # type: ignore
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 ASSETS_DIR = ROOT_DIR / "assets"
@@ -50,23 +53,29 @@ def _rgba(hex_color: str, alpha: float = 1.0) -> NSColor:
     return NSColor.colorWithCalibratedRed_green_blue_alpha_(r, g, b, alpha)
 
 
-def render_png(size: int, draw_fn: Callable[[float], None], out_path: Path) -> None:
-    """Render square RGBA bitmap of exact pixel dimension size x size into PNG."""
+def render_png(
+    size: int,
+    draw_fn: Callable[[float, float], None],
+    out_path: Path,
+    height: int | None = None,
+) -> None:
+    """Render RGBA bitmap of exact pixel dimension size x height into PNG."""
+    h = height if height is not None else size
     rep = (
         NSBitmapImageRep.alloc()
         .initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(
-            None, size, size, 8, 4, True, False, NSCalibratedRGBColorSpace, 0, 0
+            None, size, h, 8, 4, True, False, NSCalibratedRGBColorSpace, 0, 0
         )
     )
-    rep.setSize_((size, size))
+    rep.setSize_((size, h))
     ctx = NSGraphicsContext.graphicsContextWithBitmapImageRep_(rep)
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.setCurrentContext_(ctx)
     ctx.setShouldAntialias_(True)
     NSColor.clearColor().set()
-    NSBezierPath.fillRect_(NSMakeRect(0, 0, size, size))
+    NSBezierPath.fillRect_(NSMakeRect(0, 0, size, h))
 
-    draw_fn(float(size))
+    draw_fn(float(size), float(h))
 
     ctx.flushGraphics()
     NSGraphicsContext.restoreGraphicsState()
@@ -75,7 +84,7 @@ def render_png(size: int, draw_fn: Callable[[float], None], out_path: Path) -> N
     png_data.writeToFile_atomically_(str(out_path), True)
 
 
-def draw_app_icon(size: float) -> None:
+def draw_app_icon(size: float, _height: float = 0.0) -> None:
     """Draw utilitarian dark slate squircle with precision diamond telemetry pulse."""
     pad = size * 0.0976
     box = size - (2.0 * pad)
@@ -140,7 +149,7 @@ def draw_app_icon(size: float) -> None:
     dot.fill()
 
 
-def draw_menubar_template(size: float) -> None:
+def draw_menubar_template(size: float, _height: float = 0.0) -> None:
     """Draw monochrome black vector-sharp diamond + 3-segment pulse for template=True."""
     cx = size * 0.5
     cy = size * 0.5
@@ -171,6 +180,53 @@ def draw_menubar_template(size: float) -> None:
     pulse.stroke()
 
 
+def draw_dmg_background(width: float, height: float) -> None:
+    """Draw 600x360 dark utilitarian DMG background with top label and center arrow."""
+    _rgba("#0b0f14").setFill()
+    NSBezierPath.fillRect_(NSMakeRect(0, 0, width, height))
+
+    # Subtle 1px horizontal rule below header strip.
+    _rgba("#1e293b").setStroke()
+    rule = NSBezierPath.bezierPath()
+    rule.moveToPoint_(NSMakePoint(48.0, height - 64.0))
+    rule.lineToPoint_(NSMakePoint(width - 48.0, height - 64.0))
+    rule.setLineWidth_(1.0)
+    rule.stroke()
+
+    # Centered "mac-stats · by iMono" top label.
+    try:
+        font = NSFont.monospacedSystemFontOfSize_weight_(13.0, 0.25)
+    except Exception:
+        font = NSFont.systemFontOfSize_(13.0)
+    attrs = {
+        NSFontAttributeName: font,
+        NSForegroundColorAttributeName: _rgba("#94a3b8"),
+    }
+    label = NSAttributedString.alloc().initWithString_attributes_("mac-stats · by iMono", attrs)
+    lsize = label.size()
+    label.drawAtPoint_(NSMakePoint((width - lsize.width) * 0.5, height - 42.0))
+
+    # Crisp left-to-right chevron arrow in center (App -> Applications).
+    cx = width * 0.5
+    cy = height * 0.48
+    _rgba("#38bdf8").setStroke()
+    shaft = NSBezierPath.bezierPath()
+    shaft.moveToPoint_(NSMakePoint(cx - 28.0, cy))
+    shaft.lineToPoint_(NSMakePoint(cx + 22.0, cy))
+    shaft.setLineWidth_(2.2)
+    shaft.setLineCapStyle_(NSLineCapStyleRound)
+    shaft.stroke()
+
+    chevron = NSBezierPath.bezierPath()
+    chevron.moveToPoint_(NSMakePoint(cx + 12.0, cy + 10.0))
+    chevron.lineToPoint_(NSMakePoint(cx + 24.0, cy))
+    chevron.lineToPoint_(NSMakePoint(cx + 12.0, cy - 10.0))
+    chevron.setLineWidth_(2.2)
+    chevron.setLineCapStyle_(NSLineCapStyleRound)
+    chevron.setLineJoinStyle_(NSLineJoinStyleRound)
+    chevron.stroke()
+
+
 def main() -> int:
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     if ICONSET_DIR.exists():
@@ -188,7 +244,8 @@ def main() -> int:
 
     render_png(18, draw_menubar_template, ASSETS_DIR / "menubarTemplate.png")
     render_png(36, draw_menubar_template, ASSETS_DIR / "menubarTemplate@2x.png")
-    print(f"Generated: {ICNS_PATH}, menubarTemplate.png, menubarTemplate@2x.png")
+    render_png(600, draw_dmg_background, ASSETS_DIR / "dmg-background.png", height=360)
+    print(f"Generated: {ICNS_PATH}, menubarTemplate.png, menubarTemplate@2x.png, dmg-background.png")
     return 0
 
 
