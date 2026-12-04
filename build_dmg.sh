@@ -23,12 +23,20 @@ if ! "$PYTHON_BIN" -m PyInstaller --version >/dev/null 2>&1; then
   "$PIP_BIN" install --quiet pyinstaller
 fi
 
+if [[ ! -f "$ROOT_DIR/assets/MacStats.icns" || ! -f "$ROOT_DIR/assets/menubarTemplate.png" || ! -f "$ROOT_DIR/assets/menubarTemplate@2x.png" ]]; then
+  echo "Generating MacStats.icns and menu bar template assets..."
+  "$PYTHON_BIN" "$ROOT_DIR/scripts/generate_icon.py"
+fi
+
 "$PYINSTALLER_BIN" \
   --name MacStats \
   --onedir \
   --windowed \
   --noconfirm \
   --clean \
+  --icon "$ROOT_DIR/assets/MacStats.icns" \
+  --add-data "$ROOT_DIR/assets/menubarTemplate.png:assets" \
+  --add-data "$ROOT_DIR/assets/menubarTemplate@2x.png:assets" \
   --osx-bundle-identifier "bd.pro.imono.mac-stats" \
   --exclude-module tkinter \
   --exclude-module unittest \
@@ -52,6 +60,7 @@ set_plist_key() {
   fi
 }
 
+set_plist_key "CFBundleIconFile" "string" "MacStats.icns"
 set_plist_key "LSUIElement" "bool" "true"
 set_plist_key "CFBundleShortVersionString" "string" "1.0.0"
 set_plist_key "CFBundleVersion" "string" "1.0.0"
