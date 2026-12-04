@@ -1999,26 +1999,60 @@ def _fmt_mem_compact(num_bytes: int) -> str:
 
 
 DASHBOARD_HTML = """<!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>mac-stats · by iMono</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0f14'/%3E%3Cpath d='M16 5L27 16L16 27L5 16Z' fill='none' stroke='%23e2e8f0' stroke-width='2'/%3E%3Cpath d='M16 10.5L21.5 16L16 21.5L10.5 16Z' fill='%23e2e8f0'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d1d1f'/%3E%3Cpath d='M16 5L27 16L16 27L5 16Z' fill='none' stroke='%23f5f5f7' stroke-width='2'/%3E%3Cpath d='M16 10.5L21.5 16L16 21.5L10.5 16Z' fill='%23f5f5f7'/%3E%3C/svg%3E">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("mac-stats-theme");
+        var preferDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.setAttribute("data-theme", saved || (preferDark ? "dark" : "light"));
+      } catch (e) {}
+    })();
+  </script>
   <style>
-    :root {
-      --bg: #0b0f14;
-      --card: #11161d;
-      --border: #1e293b;
-      --text: #e2e8f0;
-      --muted: #94a3b8;
-      --dim: #64748b;
-      --cyan: #38bdf8;
-      --green: #10b981;
-      --amber: #f59e0b;
-      --crimson: #ef4444;
-      --violet: #818cf8;
-      --track: #18202c;
+    :root,
+    html[data-theme="light"] {
+      --bg: #f5f5f7;
+      --card: #ffffff;
+      --inner: #f5f5f7;
+      --glass: rgba(255, 255, 255, 0.80);
+      --border: rgba(0, 0, 0, 0.08);
+      --border-strong: #d2d2d7;
+      --text: #1d1d1f;
+      --muted: #6e6e73;
+      --dim: #86868b;
+      --cyan: #007aff;
+      --green: #34c759;
+      --amber: #ff9500;
+      --crimson: #ff3b30;
+      --violet: #5856d6;
+      --track: #e8e8ed;
+      --seg-bg: rgba(0, 0, 0, 0.06);
+      --seg-active: #ffffff;
+    }
+    html[data-theme="dark"] {
+      --bg: #000000;
+      --card: #1c1c1e;
+      --inner: #141416;
+      --glass: rgba(28, 28, 30, 0.80);
+      --border: rgba(255, 255, 255, 0.10);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --text: #f5f5f7;
+      --muted: #98989d;
+      --dim: #86868b;
+      --cyan: #0a84ff;
+      --green: #34c759;
+      --amber: #ff9500;
+      --crimson: #ff3b30;
+      --violet: #5e5ce6;
+      --track: #2c2c2e;
+      --seg-bg: rgba(255, 255, 255, 0.09);
+      --seg-active: #2c2c2e;
     }
     * {
       box-sizing: border-box;
@@ -2030,12 +2064,12 @@ DASHBOARD_HTML = """<!doctype html>
     body {
       background: var(--bg);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", sans-serif;
       font-size: 13px;
       line-height: 1.45;
       font-variant-numeric: tabular-nums;
       -webkit-font-smoothing: antialiased;
-      padding: 16px;
+      padding: 14px 16px 24px 16px;
     }
     .mono {
       font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
@@ -2046,16 +2080,21 @@ DASHBOARD_HTML = """<!doctype html>
       margin: 0 auto;
     }
     .topbar {
+      position: sticky;
+      top: 10px;
+      z-index: 30;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      background: var(--card);
+      background: var(--glass);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      backdrop-filter: saturate(180%) blur(20px);
       border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 11px 14px;
-      margin-bottom: 12px;
+      border-radius: 18px;
+      padding: 10px 16px;
+      margin-bottom: 14px;
     }
     .brand {
       display: flex;
@@ -2063,23 +2102,24 @@ DASHBOARD_HTML = """<!doctype html>
       flex-wrap: wrap;
       gap: 8px;
       font-weight: 600;
+      letter-spacing: -0.015em;
     }
-    .brand-mark { color: var(--cyan); font-size: 14px; }
+    .brand-mark { color: var(--cyan); font-size: 15px; }
     .pill {
       display: inline-flex;
       align-items: center;
       gap: 5px;
       border: 1px solid var(--border);
-      background: var(--bg);
-      border-radius: 4px;
-      padding: 2px 7px;
+      background: var(--inner);
+      border-radius: 980px;
+      padding: 3px 9px;
       font-size: 11px;
       font-weight: 600;
       color: var(--muted);
     }
-    .pill-ok { color: var(--green); border-color: #143a2e; }
-    .pill-amber { color: var(--amber); border-color: #4a3510; }
-    .pill-crimson { color: var(--crimson); border-color: #4f1a1d; }
+    .pill-ok { color: var(--green); border-color: rgba(52, 199, 89, 0.35); }
+    .pill-amber { color: var(--amber); border-color: rgba(255, 149, 0, 0.35); }
+    .pill-crimson { color: var(--crimson); border-color: rgba(255, 59, 48, 0.35); }
     .dot {
       width: 6px;
       height: 6px;
@@ -2095,31 +2135,31 @@ DASHBOARD_HTML = """<!doctype html>
       color: var(--muted);
     }
     .btn {
-      background: var(--bg);
+      background: var(--seg-bg);
       color: var(--muted);
       border: 1px solid var(--border);
-      border-radius: 4px;
-      padding: 4px 9px;
+      border-radius: 980px;
+      padding: 4px 11px;
       font-size: 11px;
       font-weight: 600;
       cursor: pointer;
     }
-    .btn:hover { color: var(--text); border-color: #334155; }
-    .btn.active { color: var(--text); border-color: var(--cyan); }
+    .btn:hover { color: var(--text); border-color: var(--border-strong); }
+    .btn.active { background: var(--seg-active); color: var(--text); border-color: var(--cyan); }
     .input {
-      background: var(--bg);
+      background: var(--inner);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 4px;
-      padding: 4px 8px;
-      font-size: 11px;
+      border-radius: 10px;
+      padding: 5px 9px;
+      font-size: 11.5px;
     }
     .settings-drawer {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 12px 14px;
-      margin-bottom: 12px;
+      border-radius: 20px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
       display: grid;
       grid-template-columns: repeat(12, minmax(0, 1fr));
       gap: 12px;
@@ -2136,9 +2176,9 @@ DASHBOARD_HTML = """<!doctype html>
       .set-group { grid-column: span 12; }
     }
     .set-label {
-      font-size: 10px;
+      font-size: 10.5px;
       text-transform: uppercase;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.06em;
       color: var(--dim);
       font-weight: 600;
     }
@@ -2151,16 +2191,16 @@ DASHBOARD_HTML = """<!doctype html>
     .grid {
       display: grid;
       grid-template-columns: repeat(12, minmax(0, 1fr));
-      gap: 12px;
+      gap: 14px;
     }
     .card {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 14px;
+      border-radius: 20px;
+      padding: 16px;
       display: flex;
       flex-direction: column;
-      scroll-margin-top: 16px;
+      scroll-margin-top: 72px;
     }
     .card:target {
       border-color: var(--cyan);
@@ -2176,15 +2216,14 @@ DASHBOARD_HTML = """<!doctype html>
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      margin-bottom: 9px;
-      padding-bottom: 7px;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
       border-bottom: 1px solid var(--border);
     }
     .card-title {
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
+      letter-spacing: -0.01em;
       color: var(--muted);
     }
     .card-sub { font-size: 11px; color: var(--dim); }
@@ -2193,34 +2232,33 @@ DASHBOARD_HTML = """<!doctype html>
       align-items: baseline;
       justify-content: space-between;
       gap: 8px;
-      margin-bottom: 8px;
+      margin-bottom: 9px;
     }
     .kpi-value {
-      font-size: 23px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
       line-height: 1.1;
     }
     .kpi-meta { font-size: 11px; color: var(--muted); text-align: right; }
     .spark-wrap {
       width: 100%;
       height: 44px;
-      background: var(--bg);
+      background: var(--inner);
       border: 1px solid var(--border);
-      border-radius: 4px;
-      margin-bottom: 9px;
+      border-radius: 12px;
+      margin-bottom: 10px;
       overflow: hidden;
     }
     .spark-svg { display: block; width: 100%; height: 100%; }
     .bar-track {
       width: 100%;
-      height: 8px;
+      height: 7px;
       background: var(--track);
-      border: 1px solid var(--border);
-      border-radius: 3px;
+      border-radius: 980px;
       overflow: hidden;
       display: flex;
-      margin-bottom: 9px;
+      margin-bottom: 10px;
     }
     .seg { height: 100%; transition: width 160ms linear; }
     .seg-user { background: var(--cyan); }
@@ -2239,10 +2277,10 @@ DASHBOARD_HTML = """<!doctype html>
       align-items: center;
       justify-content: space-between;
       gap: 5px;
-      padding: 5px 7px;
-      background: var(--bg);
+      padding: 6px 8px;
+      background: var(--inner);
       border: 1px solid var(--border);
-      border-radius: 4px;
+      border-radius: 10px;
     }
     .kv-label {
       display: inline-flex;
@@ -2252,19 +2290,19 @@ DASHBOARD_HTML = """<!doctype html>
       font-size: 11px;
       white-space: nowrap;
     }
-    .swatch { width: 6px; height: 6px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
+    .swatch { width: 6px; height: 6px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
     .kv-val { font-size: 11px; font-weight: 600; color: var(--text); text-align: right; }
     .core-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(50px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
       gap: 5px;
-      margin-top: 9px;
+      margin-top: 10px;
     }
     .core-cell {
-      background: var(--bg);
+      background: var(--inner);
       border: 1px solid var(--border);
-      border-radius: 4px;
-      padding: 4px 5px;
+      border-radius: 10px;
+      padding: 5px 6px;
     }
     .core-head {
       display: flex;
@@ -2273,7 +2311,7 @@ DASHBOARD_HTML = """<!doctype html>
       color: var(--muted);
       margin-bottom: 3px;
     }
-    .core-bar { height: 3px; background: var(--track); border-radius: 2px; overflow: hidden; }
+    .core-bar { height: 3px; background: var(--track); border-radius: 980px; overflow: hidden; }
     .core-fill { height: 100%; background: var(--cyan); }
     .sub-block { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--border); }
     .sub-head {
@@ -2289,10 +2327,10 @@ DASHBOARD_HTML = """<!doctype html>
       gap: 7px;
     }
     .vol-item, .bt-item, .clock-item {
-      background: var(--bg);
+      background: var(--inner);
       border: 1px solid var(--border);
-      border-radius: 4px;
-      padding: 7px 9px;
+      border-radius: 12px;
+      padding: 8px 10px;
     }
     .vol-top, .bt-top {
       display: flex;
@@ -2320,16 +2358,33 @@ DASHBOARD_HTML = """<!doctype html>
       border-top: 1px solid var(--border);
     }
     .clock-err { font-size: 11px; color: var(--crimson); margin-top: 4px; }
-    .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      flex-wrap: wrap;
+      background: var(--seg-bg);
+      padding: 3px;
+      border-radius: 980px;
+    }
+    .controls .btn {
+      border: none;
+      background: transparent;
+      padding: 3px 9px;
+    }
+    .controls .btn.active {
+      background: var(--seg-active);
+      color: var(--text);
+    }
     .hist-chart {
       display: flex;
       align-items: flex-end;
       gap: 4px;
       height: 110px;
-      padding: 10px 8px 6px 8px;
-      background: var(--bg);
+      padding: 10px 10px 6px 10px;
+      background: var(--inner);
       border: 1px solid var(--border);
-      border-radius: 4px;
+      border-radius: 12px;
       overflow-x: auto;
     }
     .hist-bar-col {
@@ -2343,18 +2398,18 @@ DASHBOARD_HTML = """<!doctype html>
       align-items: center;
       gap: 4px;
     }
-    .hist-bar { width: 100%; min-height: 2px; background: var(--cyan); border-radius: 2px 2px 0 0; }
+    .hist-bar { width: 100%; min-height: 2px; background: var(--cyan); border-radius: 3px 3px 0 0; }
     .hist-bar.amber { background: var(--amber); }
     .hist-bar.crimson { background: var(--crimson); }
     .hist-lbl { font-size: 9px; color: var(--dim); white-space: nowrap; }
     .hist-summary { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 9px; font-size: 11px; color: var(--muted); }
     table { width: 100%; border-collapse: collapse; }
-    th, td { text-align: left; padding: 6px 7px; border-bottom: 1px solid var(--border); }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
     th {
-      font-size: 10px;
+      font-size: 10.5px;
       font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.05em;
       color: var(--dim);
     }
     td.num, th.num { text-align: right; }
@@ -2363,38 +2418,31 @@ DASHBOARD_HTML = """<!doctype html>
     .empty-msg {
       color: var(--dim);
       font-size: 12px;
-      padding: 9px;
-      background: var(--bg);
+      padding: 9px 11px;
+      background: var(--inner);
       border: 1px solid var(--border);
-      border-radius: 4px;
+      border-radius: 12px;
     }
     .brand-vendor {
       font-size: 11px;
       color: var(--dim);
       text-decoration: none;
-      border-bottom: 1px solid transparent;
     }
-    .brand-vendor:hover {
-      color: var(--muted);
-      border-bottom-color: var(--border);
-    }
+    .brand-vendor:hover { color: var(--muted); }
     .footer {
-      margin-top: 12px;
-      padding-top: 10px;
+      margin-top: 16px;
+      padding-top: 12px;
       border-top: 1px solid var(--border);
       display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
       justify-content: space-between;
       align-items: center;
       font-size: 11px;
       color: var(--dim);
     }
-    .footer a {
-      color: var(--muted);
-      text-decoration: none;
-    }
-    .footer a:hover {
-      color: var(--text);
-    }
+    .footer a { color: var(--muted); text-decoration: none; }
+    .footer a:hover { color: var(--text); }
   </style>
 </head>
 <body>
@@ -2402,8 +2450,8 @@ DASHBOARD_HTML = """<!doctype html>
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark">◈</span>
-        <span class="mono">MAC-STATS // SYSTEM TELEMETRY</span>
-        <a class="brand-vendor mono" href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">by iMono</a>
+        <span>mac-stats</span>
+        <a class="brand-vendor" href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">by iMono</a>
         <span class="pill mono" id="app-version">v1.1.0</span>
         <span class="pill mono" id="host-badge">127.0.0.1:4598</span>
       </div>
@@ -2412,8 +2460,9 @@ DASHBOARD_HTML = """<!doctype html>
         <span class="pill mono" id="fan-pill">FAN: --</span>
         <span class="pill mono" id="caff-pill">CAFFEINATE: OFF</span>
         <span class="pill mono pill-ok" id="conn-pill"><span class="dot"></span><span id="conn-label">LIVE · 1.5s</span></span>
-        <button type="button" class="btn mono" id="btn-settings">Settings</button>
-        <button type="button" class="btn mono" id="btn-refresh">Refresh Now</button>
+        <button type="button" class="btn" id="theme-toggle" aria-label="Toggle theme">Dark</button>
+        <button type="button" class="btn" id="btn-settings">Settings</button>
+        <button type="button" class="btn" id="btn-refresh">Refresh</button>
         <span class="mono" id="updated-at">--:--:--</span>
       </div>
     </header>
@@ -2687,6 +2736,18 @@ DASHBOARD_HTML = """<!doctype html>
       var rings = { cpu: [], gpu: [], ram: [], rx: [], tx: [], disk: [] };
 
       var el = function (id) { return document.getElementById(id); };
+      function syncThemeBtn() {
+        var cur = document.documentElement.getAttribute("data-theme") || "light";
+        el("theme-toggle").textContent = cur === "dark" ? "Light" : "Dark";
+      }
+      syncThemeBtn();
+      el("theme-toggle").addEventListener("click", function () {
+        var cur = document.documentElement.getAttribute("data-theme") || "light";
+        var next = cur === "dark" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", next);
+        try { localStorage.setItem("mac-stats-theme", next); } catch (e) {}
+        syncThemeBtn();
+      });
       var fmtGiB = function (bytes) { return (bytes / 1073741824).toFixed(1) + "G"; };
       var fmtMem = function (bytes) {
         var mb = bytes / 1048576;
@@ -2846,7 +2907,7 @@ DASHBOARD_HTML = """<!doctype html>
         btn.textContent = "Refreshing...";
         fetch("/api/refresh", { method: "POST", cache: "no-store" })
           .then(function () { setTimeout(poll, 350); })
-          .finally(function () { setTimeout(function () { btn.textContent = "Refresh Now"; }, 450); });
+          .finally(function () { setTimeout(function () { btn.textContent = "Refresh"; }, 450); });
       });
 
       function renderCores(perCore) {
@@ -3177,7 +3238,7 @@ DASHBOARD_HTML = """<!doctype html>
         var cpu = data.cpu || {};
         var cpuTot = Number(cpu.total_percent || 0);
         pushRing(rings.cpu, cpuTot);
-        renderSpark("spark-cpu", [{ values: rings.cpu, color: cpuTot >= 85 ? "#ef4444" : (cpuTot >= 65 ? "#f59e0b" : "#38bdf8") }], 100);
+        renderSpark("spark-cpu", [{ values: rings.cpu, color: cpuTot >= 85 ? "#ff3b30" : (cpuTot >= 65 ? "#ff9500" : "#007aff") }], 100);
         el("cpu-cores").textContent = String(cpu.logical_cores || 0) + "L/" + String(cpu.physical_cores || 0) + "P";
         el("cpu-total").textContent = cpuTot.toFixed(1) + "%";
         var load = cpu.load_avg || [0, 0, 0];
@@ -3196,7 +3257,7 @@ DASHBOARD_HTML = """<!doctype html>
         if (gpu.available && gpu.device_percent != null) {
           var gpuPct = Number(gpu.device_percent);
           pushRing(rings.gpu, gpuPct);
-          renderSpark("spark-gpu", [{ values: rings.gpu, color: gpuPct >= 85 ? "#ef4444" : "#38bdf8" }], 100);
+          renderSpark("spark-gpu", [{ values: rings.gpu, color: gpuPct >= 85 ? "#ff3b30" : "#007aff" }], 100);
           el("gpu-pct").textContent = gpuPct.toFixed(0) + "%";
           el("bar-gpu").style.width = clampPct(gpuPct).toFixed(1) + "%";
           el("gpu-ren").textContent = gpu.renderer_percent != null ? Number(gpu.renderer_percent).toFixed(0) + "%" : "N/A";
@@ -3218,7 +3279,7 @@ DASHBOARD_HTML = """<!doctype html>
         var ramPct = clampPct(mem.used_pct != null ? mem.used_pct : mem.used_percent);
         var freePct = Math.max(0, 100 - ramPct);
         pushRing(rings.ram, ramPct);
-        renderSpark("spark-ram", [{ values: rings.ram, color: ramPct >= 90 ? "#ef4444" : (ramPct >= 75 ? "#f59e0b" : "#38bdf8") }], 100);
+        renderSpark("spark-ram", [{ values: rings.ram, color: ramPct >= 90 ? "#ff3b30" : (ramPct >= 75 ? "#ff9500" : "#007aff") }], 100);
         var pLabel = String(mem.pressure_level || mem.pressure || "Normal");
         var pPct = Number(mem.pressure_pct || 0);
         var pBadge = el("mem-pressure");
@@ -3248,7 +3309,7 @@ DASHBOARD_HTML = """<!doctype html>
         var conns = data.connections || {};
         pushRing(rings.rx, Number(net.rx_kb_s || 0));
         pushRing(rings.tx, Number(net.tx_kb_s || 0));
-        renderSpark("spark-net", [{ values: rings.rx, color: "#38bdf8" }, { values: rings.tx, color: "#f59e0b" }], 0);
+        renderSpark("spark-net", [{ values: rings.rx, color: "#007aff" }, { values: rings.tx, color: "#ff9500" }], 0);
         el("net-rate").textContent = fmtRateKB(Number(net.rx_kb_s || 0));
         el("net-iface").textContent = String(net.primary_interface || "--") + " · " + String(net.lan_ip || "Offline");
         el("net-rx").textContent = fmtRateKB(Number(net.rx_kb_s || 0));
@@ -3269,7 +3330,7 @@ DASHBOARD_HTML = """<!doctype html>
 
         var disk = data.disk || {};
         pushRing(rings.disk, Number(disk.read_mb_s || 0) + Number(disk.write_mb_s || 0));
-        renderSpark("spark-disk", [{ values: rings.disk, color: "#10b981" }], 0);
+        renderSpark("spark-disk", [{ values: rings.disk, color: "#34c759" }], 0);
         el("disk-smart").textContent = "SMART: " + String(data.smart_status || "Unknown");
         el("disk-rw").textContent = "R " + Number(disk.read_mb_s || 0).toFixed(1) + " · W " + Number(disk.write_mb_s || 0).toFixed(1) + " MB/s";
         el("disk-iops").textContent = Number(disk.read_iops || 0).toFixed(0) + "R / " + Number(disk.write_iops || 0).toFixed(0) + "W IOPS";
