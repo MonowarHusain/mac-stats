@@ -51,6 +51,17 @@ Single-file, privacy-first macOS system telemetry (`monitor.py`) pairing a notch
 
 ## Quick Start
 
+### Install via DMG (Apple Silicon)
+
+1. Download and open `MacStats-arm64.dmg`, then drag **MacStats.app** into **Applications**.
+2. Because this open-source build is ad-hoc signed rather than Apple-notarized, clear the Gatekeeper quarantine flag before first launch:
+
+```bash
+xattr -cr /Applications/MacStats.app
+```
+
+3. Open **MacStats.app** from Applications (runs in the menu bar with `LSUIElement = true` and zero Dock icon).
+
 ### 1. Run Directly in Virtualenv
 
 ```bash
