@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
 
@@ -68,6 +70,12 @@ set_plist_key "NSHumanReadableCopyright" "string" "Copyright (c) 2026 Monowar Hu
 
 codesign --force --deep --sign - "$APP_BUNDLE"
 
+for vol in /Volumes/MacStats*; do
+  if [[ -d "$vol" ]]; then
+    hdiutil detach "$vol" -force >/dev/null 2>&1 || true
+  fi
+done
+
 rm -rf "$DMG_ROOT" "$DMG_PATH" "${DMG_PATH}.sha256"
 mkdir -p "$DMG_ROOT"
 ditto "$APP_BUNDLE" "$DMG_ROOT/MacStats.app"
@@ -79,10 +87,11 @@ if command -v create-dmg >/dev/null 2>&1; then
     --background "$ROOT_DIR/assets/dmg-background.png" \
     --window-pos 200 120 \
     --window-size 600 360 \
-    --icon-size 96 \
-    --icon "MacStats.app" 160 185 \
+    --icon-size 104 \
+    --icon "MacStats.app" 165 185 \
     --hide-extension "MacStats.app" \
-    --app-drop-link 440 185 \
+    --app-drop-link 435 185 \
+    --no-internet-enable \
     "$DMG_PATH" \
     "$DMG_ROOT"
 else

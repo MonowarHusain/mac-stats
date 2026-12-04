@@ -22,8 +22,9 @@ from AppKit import (  # type: ignore
     NSLineJoinStyleMiter,
     NSLineJoinStyleRound,
     NSPNGFileType,
+    NSShadow,
 )
-from Foundation import NSAttributedString, NSMakePoint, NSMakeRect  # type: ignore
+from Foundation import NSAttributedString, NSMakePoint, NSMakeRect, NSMakeSize  # type: ignore
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 ASSETS_DIR = ROOT_DIR / "assets"
@@ -58,13 +59,16 @@ def render_png(
     draw_fn: Callable[[float, float], None],
     out_path: Path,
     height: int | None = None,
+    scale: int = 1,
 ) -> None:
-    """Render RGBA bitmap of exact pixel dimension size x height into PNG."""
+    """Render RGBA bitmap of exact pixel dimension (size*scale) x (height*scale) into PNG."""
     h = height if height is not None else size
+    px_w = size * scale
+    px_h = h * scale
     rep = (
         NSBitmapImageRep.alloc()
         .initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(
-            None, size, h, 8, 4, True, False, NSCalibratedRGBColorSpace, 0, 0
+            None, px_w, px_h, 8, 4, True, False, NSCalibratedRGBColorSpace, 0, 0
         )
     )
     rep.setSize_((size, h))
@@ -85,35 +89,47 @@ def render_png(
 
 
 def draw_app_icon(size: float, _height: float = 0.0) -> None:
-    """Draw utilitarian dark slate squircle with precision diamond telemetry pulse."""
-    pad = size * 0.0976
-    box = size - (2.0 * pad)
-    radius = box * 0.2237
-    rect = NSMakeRect(pad, pad, box, box)
+    """Draw Apple HIG 82.4% squircle with subtle drop shadow and precision diamond pulse."""
+    margin = size * 0.088
+    box = size - (2.0 * margin)
+    radius = box * 0.225
+    rect = NSMakeRect(margin, margin, box, box)
 
     squircle = NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(rect, radius, radius)
+
+    if size >= 32.0:
+        NSGraphicsContext.saveGraphicsState()
+        shadow = NSShadow.alloc().init()
+        shadow.setShadowOffset_(NSMakeSize(0.0, -size * 0.018))
+        shadow.setShadowBlurRadius_(size * 0.032)
+        shadow.setShadowColor_(NSColor.blackColor().colorWithAlphaComponent_(0.38))
+        shadow.set()
+        _rgba("#0B0B0D").setFill()
+        squircle.fill()
+        NSGraphicsContext.restoreGraphicsState()
+
     gradient = NSGradient.alloc().initWithStartingColor_endingColor_(
-        _rgba("#0b0f14"),
-        _rgba("#141b24"),
+        _rgba("#0B0B0D"),
+        _rgba("#181A20"),
     )
     gradient.drawInBezierPath_angle_(squircle, 115.0)
 
-    border_w = max(1.0, size * 0.014)
+    border_w = max(1.0, size * 0.012)
     inset_rect = NSMakeRect(
-        pad + border_w * 0.5,
-        pad + border_w * 0.5,
+        margin + border_w * 0.5,
+        margin + border_w * 0.5,
         box - border_w,
         box - border_w,
     )
     border_r = max(1.0, radius - border_w * 0.5)
     border_path = NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(inset_rect, border_r, border_r)
     border_path.setLineWidth_(border_w)
-    _rgba("#2b384c").setStroke()
+    _rgba("#2C3240").setStroke()
     border_path.stroke()
 
     cx = size * 0.5
     cy = size * 0.5
-    d = box * 0.29
+    d = box * 0.30
 
     diamond = NSBezierPath.bezierPath()
     diamond.moveToPoint_(NSMakePoint(cx, cy + d))
@@ -123,7 +139,7 @@ def draw_app_icon(size: float, _height: float = 0.0) -> None:
     diamond.closePath()
     diamond.setLineWidth_(max(1.3, box * 0.044))
     diamond.setLineJoinStyle_(NSLineJoinStyleMiter)
-    _rgba("#e2e8f0").setStroke()
+    _rgba("#F5F5F7").setStroke()
     diamond.stroke()
 
     pulse = NSBezierPath.bezierPath()
@@ -136,16 +152,16 @@ def draw_app_icon(size: float, _height: float = 0.0) -> None:
     pulse.setLineWidth_(max(1.2, box * 0.038))
     pulse.setLineCapStyle_(NSLineCapStyleRound)
     pulse.setLineJoinStyle_(NSLineJoinStyleRound)
-    _rgba("#f8fafc").setStroke()
+    _rgba("#FFFFFF").setStroke()
     pulse.stroke()
 
     dot_r = max(1.3, box * 0.052)
-    dot_x = pad + box * 0.785
-    dot_y = pad + box * 0.785
+    dot_x = margin + box * 0.785
+    dot_y = margin + box * 0.785
     dot = NSBezierPath.bezierPathWithOvalInRect_(
         NSMakeRect(dot_x - dot_r, dot_y - dot_r, dot_r * 2.0, dot_r * 2.0)
     )
-    _rgba("#22c55e").setFill()
+    _rgba("#34C759").setFill()
     dot.fill()
 
 
@@ -181,50 +197,58 @@ def draw_menubar_template(size: float, _height: float = 0.0) -> None:
 
 
 def draw_dmg_background(width: float, height: float) -> None:
-    """Draw 600x360 dark utilitarian DMG background with top label and center arrow."""
-    _rgba("#0b0f14").setFill()
+    """Draw 600x360 dark #0B0B0D DMG background aligned to Finder 165/435 x 185 icons."""
+    _rgba("#0B0B0D").setFill()
     NSBezierPath.fillRect_(NSMakeRect(0, 0, width, height))
 
-    # Subtle 1px horizontal rule below header strip.
-    _rgba("#1e293b").setStroke()
+    # Centered subtle top header label.
+    try:
+        mono_font = NSFont.monospacedSystemFontOfSize_weight_(12.0, 0.2)
+    except Exception:
+        mono_font = NSFont.systemFontOfSize_(12.0)
+    top_label = NSAttributedString.alloc().initWithString_attributes_(
+        "mac-stats · by iMono",
+        {NSFontAttributeName: mono_font, NSForegroundColorAttributeName: _rgba("#7C7C82")},
+    )
+    tsize = top_label.size()
+    top_label.drawAtPoint_(NSMakePoint((width - tsize.width) * 0.5, height - 42.0))
+
+    # Subtle 1px divider below top strip.
+    _rgba("#1E1E24").setStroke()
     rule = NSBezierPath.bezierPath()
-    rule.moveToPoint_(NSMakePoint(48.0, height - 64.0))
-    rule.lineToPoint_(NSMakePoint(width - 48.0, height - 64.0))
+    rule.moveToPoint_(NSMakePoint(56.0, height - 58.0))
+    rule.lineToPoint_(NSMakePoint(width - 56.0, height - 58.0))
     rule.setLineWidth_(1.0)
     rule.stroke()
 
-    # Centered "mac-stats · by iMono" top label.
-    try:
-        font = NSFont.monospacedSystemFontOfSize_weight_(13.0, 0.25)
-    except Exception:
-        font = NSFont.systemFontOfSize_(13.0)
-    attrs = {
-        NSFontAttributeName: font,
-        NSForegroundColorAttributeName: _rgba("#94a3b8"),
-    }
-    label = NSAttributedString.alloc().initWithString_attributes_("mac-stats · by iMono", attrs)
-    lsize = label.size()
-    label.drawAtPoint_(NSMakePoint((width - lsize.width) * 0.5, height - 42.0))
-
-    # Crisp left-to-right chevron arrow in center (App -> Applications).
+    # Centered left-to-right chevron arrow aligned with Finder y=185 (Cocoa y=360-185=175).
     cx = width * 0.5
-    cy = height * 0.48
-    _rgba("#38bdf8").setStroke()
+    cy = height - 185.0
+    _rgba("#007AFF").setStroke()
     shaft = NSBezierPath.bezierPath()
-    shaft.moveToPoint_(NSMakePoint(cx - 28.0, cy))
+    shaft.moveToPoint_(NSMakePoint(cx - 26.0, cy))
     shaft.lineToPoint_(NSMakePoint(cx + 22.0, cy))
     shaft.setLineWidth_(2.2)
     shaft.setLineCapStyle_(NSLineCapStyleRound)
     shaft.stroke()
 
     chevron = NSBezierPath.bezierPath()
-    chevron.moveToPoint_(NSMakePoint(cx + 12.0, cy + 10.0))
+    chevron.moveToPoint_(NSMakePoint(cx + 12.0, cy + 9.0))
     chevron.lineToPoint_(NSMakePoint(cx + 24.0, cy))
-    chevron.lineToPoint_(NSMakePoint(cx + 12.0, cy - 10.0))
+    chevron.lineToPoint_(NSMakePoint(cx + 12.0, cy - 9.0))
     chevron.setLineWidth_(2.2)
     chevron.setLineCapStyle_(NSLineCapStyleRound)
     chevron.setLineJoinStyle_(NSLineJoinStyleRound)
     chevron.stroke()
+
+    # Subtle bottom instruction caption.
+    cap_font = NSFont.systemFontOfSize_(13.0)
+    cap_label = NSAttributedString.alloc().initWithString_attributes_(
+        "Drag MacStats to Applications",
+        {NSFontAttributeName: cap_font, NSForegroundColorAttributeName: _rgba("#A1A1A6")},
+    )
+    csize = cap_label.size()
+    cap_label.drawAtPoint_(NSMakePoint((width - csize.width) * 0.5, 42.0))
 
 
 def main() -> int:
@@ -244,7 +268,7 @@ def main() -> int:
 
     render_png(18, draw_menubar_template, ASSETS_DIR / "menubarTemplate.png")
     render_png(36, draw_menubar_template, ASSETS_DIR / "menubarTemplate@2x.png")
-    render_png(600, draw_dmg_background, ASSETS_DIR / "dmg-background.png", height=360)
+    render_png(600, draw_dmg_background, ASSETS_DIR / "dmg-background.png", height=360, scale=2)
     print(f"Generated: {ICNS_PATH}, menubarTemplate.png, menubarTemplate@2x.png, dmg-background.png")
     return 0
 

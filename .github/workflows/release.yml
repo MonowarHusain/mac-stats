@@ -33,6 +33,9 @@ jobs:
           .venv/bin/python -m py_compile monitor.py
           .venv/bin/python -m unittest discover -s tests -v
 
+      - name: Install create-dmg
+        run: brew install create-dmg
+
       - name: Build MacStats.app & MacStats-arm64.dmg
         run: ./build_dmg.sh
 
