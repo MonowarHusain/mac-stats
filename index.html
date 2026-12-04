@@ -1,24 +1,66 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>mac-stats · by iMono — Lightweight Local Telemetry for macOS</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b0f14'/%3E%3Cpath d='M16 5L27 16L16 27L5 16Z' fill='none' stroke='%23e2e8f0' stroke-width='2'/%3E%3Cpath d='M16 10.5L21.5 16L16 21.5L10.5 16Z' fill='%23e2e8f0'/%3E%3C/svg%3E">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("mac-stats-theme");
+        var preferLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+        document.documentElement.setAttribute("data-theme", saved || (preferLight ? "light" : "dark"));
+      } catch (e) {}
+    })();
+  </script>
   <style>
-    :root {
+    :root,
+    html[data-theme="dark"] {
       --bg: #0b0f14;
+      --surface: #0e131a;
       --card: #11161d;
+      --pill-bg: #161d27;
       --border: #1e293b;
+      --border-strong: #334155;
       --text: #e2e8f0;
       --muted: #94a3b8;
       --dim: #64748b;
       --cyan: #38bdf8;
-      --green: #10b981;
+      --green: #22c55e;
+      --green-border: #143a2e;
       --amber: #f59e0b;
+      --amber-border: #4a3510;
       --crimson: #ef4444;
+      --crimson-border: #4f1a1d;
       --violet: #818cf8;
       --track: #18202c;
+      --cta-bg: #e2e8f0;
+      --cta-fg: #0b0f14;
+      --hover-row: rgba(56, 189, 248, 0.08);
+    }
+    html[data-theme="light"] {
+      --bg: #f8fafc;
+      --surface: #f1f5f9;
+      --card: #ffffff;
+      --pill-bg: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --dim: #64748b;
+      --cyan: #0284c7;
+      --green: #16a34a;
+      --green-border: #bbf7d0;
+      --amber: #d97706;
+      --amber-border: #fde68a;
+      --crimson: #dc2626;
+      --crimson-border: #fecaca;
+      --violet: #6366f1;
+      --track: #f1f5f9;
+      --cta-bg: #0f172a;
+      --cta-fg: #ffffff;
+      --hover-row: rgba(2, 132, 199, 0.08);
     }
     * {
       box-sizing: border-box;
@@ -27,15 +69,18 @@
       box-shadow: none !important;
       text-shadow: none !important;
     }
+    html {
+      scroll-behavior: smooth;
+    }
     body {
       background: var(--bg);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
       font-size: 13px;
-      line-height: 1.5;
+      line-height: 1.55;
       font-variant-numeric: tabular-nums;
       -webkit-font-smoothing: antialiased;
-      padding: 20px;
+      padding: 16px 20px 28px 20px;
     }
     a {
       color: var(--cyan);
@@ -43,6 +88,15 @@
     }
     a:hover {
       text-decoration: underline;
+    }
+    code {
+      font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+      font-size: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 5px;
+      color: var(--text);
     }
     .mono {
       font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
@@ -53,6 +107,9 @@
       margin: 0 auto;
     }
     .nav {
+      position: sticky;
+      top: 10px;
+      z-index: 40;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -61,16 +118,23 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 12px 16px;
+      padding: 10px 14px;
       margin-bottom: 16px;
     }
     .brand {
       display: flex;
       align-items: center;
-      gap: 10px;
+      flex-wrap: wrap;
+      gap: 8px;
       font-weight: 600;
     }
     .brand-mark { color: var(--cyan); }
+    .brand-vendor {
+      color: var(--dim);
+      font-size: 11px;
+      font-weight: 500;
+    }
+    .brand-vendor:hover { color: var(--muted); }
     .tag {
       font-size: 11px;
       padding: 2px 7px;
@@ -82,40 +146,99 @@
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 14px;
+      flex-wrap: wrap;
+      gap: 10px;
       font-size: 12px;
+    }
+    .nav-links a.nav-anc {
+      color: var(--muted);
+      padding: 3px 6px;
+    }
+    .nav-links a.nav-anc:hover {
+      color: var(--text);
+      text-decoration: none;
+    }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--cta-bg);
+      color: var(--cta-fg);
+      border: 1px solid var(--cta-bg);
+      border-radius: 4px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary:hover {
+      opacity: 0.9;
+      text-decoration: none;
+    }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 4px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-secondary:hover {
+      border-color: var(--cyan);
+      text-decoration: none;
     }
     .hero {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 20px;
+      padding: 22px;
       margin-bottom: 16px;
       display: grid;
-      grid-template-columns: 1.3fr 1fr;
-      gap: 18px;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
+      gap: 20px;
       align-items: start;
     }
-    @media (max-width: 900px) {
+    @media (max-width: 960px) {
       .hero { grid-template-columns: 1fr; }
     }
     h1 {
-      font-size: 24px;
+      font-size: 26px;
       font-weight: 600;
-      letter-spacing: -0.02em;
-      margin-bottom: 8px;
+      line-height: 1.2;
+      letter-spacing: -0.025em;
+      margin-bottom: 10px;
     }
     .lead {
       color: var(--muted);
       font-size: 13px;
       margin-bottom: 14px;
-      max-width: 62ch;
+      max-width: 60ch;
     }
-    .badges {
+    .spec-strip {
       display: flex;
       flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 16px;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
       gap: 8px;
       margin-bottom: 14px;
+    }
+    .sim-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
     }
     .pill {
       display: inline-flex;
@@ -129,22 +252,22 @@
       font-weight: 600;
       color: var(--muted);
     }
-    .pill-ok { color: var(--green); border-color: #143a2e; }
-    .pill-amber { color: var(--amber); border-color: #4a3510; }
-    .pill-crimson { color: var(--crimson); border-color: #4f1a1d; }
+    .pill-ok { color: var(--green); border-color: var(--green-border); }
+    .pill-amber { color: var(--amber); border-color: var(--amber-border); }
+    .pill-crimson { color: var(--crimson); border-color: var(--crimson-border); }
     .btn {
       background: var(--bg);
       color: var(--muted);
       border: 1px solid var(--border);
       border-radius: 4px;
-      padding: 5px 11px;
+      padding: 4px 10px;
       font-size: 11px;
       font-weight: 600;
       cursor: pointer;
     }
     .btn:hover {
       color: var(--text);
-      border-color: #334155;
+      border-color: var(--border-strong);
     }
     .btn.active {
       color: var(--text);
@@ -152,23 +275,23 @@
     }
     .btn-accent {
       color: var(--amber);
-      border-color: #4a3510;
+      border-color: var(--amber-border);
     }
     .btn-accent:hover {
-      color: #fbbf24;
       border-color: var(--amber);
     }
     .menubar-sim {
-      background: var(--bg);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 6px;
       padding: 10px 12px;
-      position: relative;
     }
     .macos-bar {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
+      gap: 8px;
       border-bottom: 1px solid var(--border);
       padding-bottom: 8px;
       margin-bottom: 10px;
@@ -176,26 +299,40 @@
       color: var(--dim);
     }
     .menubar-pill-btn {
-      background: #161d27;
+      background: var(--pill-bg);
       color: var(--text);
-      border: 1px solid #334155;
+      border: 1px solid var(--border-strong);
       border-radius: 4px;
-      padding: 3px 10px;
-      font-size: 12px;
+      padding: 4px 10px;
+      font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
     .menubar-pill-btn:hover {
       border-color: var(--cyan);
     }
-    .dropdown-preview {
-      background: #0e131a;
+    .sim-menus {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      align-items: start;
+    }
+    @media (max-width: 620px) {
+      .sim-menus { grid-template-columns: 1fr; }
+    }
+    .dropdown-preview,
+    .cascade-panel {
+      background: var(--card);
       border: 1px solid var(--border);
       border-radius: 5px;
-      padding: 8px;
+      padding: 7px;
       font-size: 11px;
     }
-    .dropdown-preview.hidden {
+    .dropdown-preview.hidden,
+    .cascade-panel.hidden {
       display: none;
     }
     .dd-row {
@@ -203,7 +340,22 @@
       color: var(--muted);
       display: flex;
       justify-content: space-between;
+      align-items: center;
       gap: 8px;
+      border-radius: 3px;
+    }
+    .dd-row.cascade-trigger {
+      cursor: pointer;
+      color: var(--text);
+    }
+    .dd-row.cascade-trigger:hover,
+    .dd-row.cascade-trigger.active {
+      background: var(--hover-row);
+      color: var(--cyan);
+    }
+    .dd-arrow {
+      color: var(--dim);
+      font-size: 10px;
     }
     .dd-sep {
       height: 1px;
@@ -213,8 +365,24 @@
     .dd-toggles {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
+      gap: 5px;
       padding: 4px 6px;
+    }
+    .cascade-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 2px 6px 5px 6px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 5px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .cascade-spark {
+      padding: 4px 6px;
+      color: var(--cyan);
+      font-size: 12px;
+      letter-spacing: 0.04em;
     }
     .grid {
       display: grid;
@@ -227,6 +395,7 @@
       border: 1px solid var(--border);
       border-radius: 6px;
       padding: 15px;
+      min-width: 0;
     }
     .col-3 { grid-column: span 3; }
     .col-4 { grid-column: span 4; }
@@ -240,6 +409,7 @@
     }
     .card-head {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
@@ -375,13 +545,17 @@
       gap: 8px;
       flex-wrap: wrap;
     }
+    .table-scroll {
+      width: 100%;
+      overflow-x: auto;
+    }
     table {
       width: 100%;
       border-collapse: collapse;
     }
     th, td {
       text-align: left;
-      padding: 7px 8px;
+      padding: 8px 10px;
       border-bottom: 1px solid var(--border);
       font-size: 12px;
     }
@@ -415,61 +589,93 @@
     <nav class="nav">
       <div class="brand">
         <span class="brand-mark">◈</span>
-        <span class="mono">MAC-STATS // v1.1.0</span>
-        <a class="tag mono" href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer" style="color:var(--muted);text-decoration:none;">by iMono</a>
-        <span class="tag mono">Single-File Python</span>
-        <span class="tag mono">127.0.0.1:4598</span>
+        <span class="mono">mac-stats</span>
+        <a class="brand-vendor mono" href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">by iMono</a>
+        <span class="tag mono">v1.1.0</span>
       </div>
       <div class="nav-links mono">
-        <a href="#simulator">Live Simulator</a>
-        <a href="#setup">Quick Setup</a>
-        <a href="https://github.com/MonowarHusain/mac-stats" target="_blank" rel="noopener">GitHub Repo</a>
+        <a class="nav-anc" href="#simulator">Simulator</a>
+        <a class="nav-anc" href="#compare">Compare</a>
+        <a class="nav-anc" href="#install">Install</a>
+        <a class="nav-anc" href="#api">API</a>
+        <button type="button" class="btn mono" id="theme-toggle" aria-label="Toggle color theme">Theme</button>
+        <a class="btn-primary mono" href="https://github.com/MonowarHusain/mac-stats/releases/latest/download/MacStats-arm64.dmg">Download DMG</a>
       </div>
     </nav>
 
     <section class="hero" id="simulator">
       <div>
-        <h1>Notch-Safe Telemetry for macOS.</h1>
+        <h1>Air-gapped macOS telemetry. 49 MB real memory. Zero cloud calls.</h1>
         <p class="lead">
-          A single-file Python daemon (<code>monitor.py</code>) uniting a compact menu bar pill,
-          hardened localhost web dashboard, Apple Silicon GPU/thermal sensors, Bluetooth battery readouts,
-          world clocks, and 365-day SQLite WAL peak history — with zero outbound network calls.
+          Native menu bar pill, cascading hardware detail panels, Apple Silicon battery wattage (<code>+W</code>/<code>-W</code>),
+          Activity Monitor-calibrated RAM (<code>vm_stat</code>), and 365-day SQLite WAL history on <code>127.0.0.1:4598</code>.
         </p>
-        <div class="badges mono">
-          <span class="pill pill-ok">ZERO OUTBOUND SOCKETS</span>
-          <span class="pill pill-ok">ZERO LOCATION PROMPTS</span>
-          <span class="pill">HOST HEADER GUARD</span>
-          <span class="pill">SQLITE WAL 365D</span>
+        <div class="spec-strip mono">
+          <span class="pill pill-ok">~49 MB phys_footprint</span>
+          <span class="pill pill-ok">0.0% Idle CPU</span>
+          <span class="pill">127.0.0.1:4598</span>
+          <span class="pill">Zero Permissions</span>
+          <span class="pill">Free MIT</span>
         </div>
-        <div class="controls">
+        <div class="cta-row">
+          <a class="btn-primary mono" href="https://github.com/MonowarHusain/mac-stats/releases/latest/download/MacStats-arm64.dmg">Download MacStats-arm64.dmg (v1.1.0)</a>
+          <a class="btn-secondary mono" href="#install">Install Guide ↓</a>
+          <a class="btn-secondary mono" href="https://github.com/MonowarHusain/mac-stats" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        </div>
+        <div class="sim-toolbar mono">
           <button type="button" class="btn btn-accent mono" id="btn-spike">+ Simulate Load Spike</button>
-          <span class="pill mono pill-ok" id="sim-thermal">THERMAL: NOMINAL</span>
-          <span class="pill mono" id="sim-caff">CAFFEINATE: OFF</span>
+          <span class="pill pill-ok" id="sim-thermal">THERMAL: NOMINAL</span>
+          <span class="pill" id="sim-caff">CAFFEINATE: OFF</span>
         </div>
       </div>
 
       <div class="menubar-sim">
         <div class="macos-bar mono">
-          <span>macOS Menu Bar Preview (click pill)</span>
-          <button type="button" class="menubar-pill-btn mono" id="pill-btn">◈ 18% · 11.4G · 80%</button>
-        </div>
-        <div class="dropdown-preview mono" id="dropdown-preview">
-          <div class="dd-row"><span>CPU</span><span id="dd-cpu">18.0% (User 12.1% · Sys 5.9%)</span></div>
-          <div class="dd-row"><span>RAM</span><span id="dd-ram">11.4G / 16.0G (4.6G avail)</span></div>
-          <div class="dd-row"><span>Battery</span><span id="dd-batt">80% (80% Hold) · 100% Health</span></div>
-          <div class="dd-row"><span>GPU</span><span id="dd-gpu">14% · 384M</span></div>
-          <div class="dd-row"><span>Thermal</span><span id="dd-therm">Nominal</span></div>
-          <div class="dd-sep"></div>
-          <div class="dd-row"><span>Menu Bar Pill Toggles</span><span></span></div>
-          <div class="dd-toggles">
-            <button type="button" class="btn active" id="tog-cpu">✓ CPU</button>
-            <button type="button" class="btn active" id="tog-ram">✓ RAM</button>
-            <button type="button" class="btn active" id="tog-batt">✓ Battery</button>
-            <button type="button" class="btn" id="tog-gpu">GPU</button>
+          <span>macOS Menu Bar + Cascading Panel</span>
+          <div class="controls">
+            <button type="button" class="btn active" id="pwr-chg">+24.5W</button>
+            <button type="button" class="btn" id="pwr-hold">0.0W Hold</button>
+            <button type="button" class="btn" id="pwr-dis">-8.2W</button>
+            <button type="button" class="menubar-pill-btn mono" id="pill-btn">◈ 14% · 70% · 80% (+24.5W)</button>
           </div>
-          <div class="dd-sep"></div>
-          <div class="dd-row"><span>Bluetooth</span><span>AirPods Pro · L:92% R:90%</span></div>
-          <div class="dd-row"><span>World Clock</span><span>Dhaka 23:15 · NYC 12:15</span></div>
+        </div>
+        <div class="sim-menus">
+          <div class="dropdown-preview mono" id="dropdown-preview">
+            <div class="dd-row"><span>CPU · Load 1.42</span><span id="dd-cpu">14% · 4p/12t</span></div>
+            <div class="dd-row cascade-trigger active" data-panel="gpu">
+              <span>GPU: Apple M-Series · 14%</span><span class="dd-arrow">▸</span>
+            </div>
+            <div class="dd-row cascade-trigger" data-panel="ram">
+              <span id="dd-ram">RAM: 11.2 / 16.0 GB (70%)</span><span class="dd-arrow">▸</span>
+            </div>
+            <div class="dd-row cascade-trigger" data-panel="net">
+              <span id="dd-net">Net en0: ↓ 428 KB/s</span><span class="dd-arrow">▸</span>
+            </div>
+            <div class="dd-row cascade-trigger" data-panel="batt">
+              <span id="dd-batt">Bat: 80% (+24.5W) · Charging</span><span class="dd-arrow">▸</span>
+            </div>
+            <div class="dd-row"><span>Thermal</span><span id="dd-therm">Nominal</span></div>
+            <div class="dd-sep"></div>
+            <div class="dd-row"><span>Menu Bar Pill Toggles</span><span></span></div>
+            <div class="dd-toggles">
+              <button type="button" class="btn active" id="tog-cpu">✓ CPU</button>
+              <button type="button" class="btn active" id="tog-ram">✓ RAM</button>
+              <button type="button" class="btn active" id="tog-batt">✓ Battery</button>
+              <button type="button" class="btn" id="tog-gpu">GPU</button>
+            </div>
+            <div class="dd-sep"></div>
+            <div class="dd-row"><span>Bluetooth</span><span>AirPods Pro · L:92% R:90%</span></div>
+            <div class="dd-row"><span>World Clock</span><span>Dhaka 19:50 · NYC 08:50</span></div>
+          </div>
+
+          <div class="cascade-panel mono" id="cascade-panel">
+            <div class="cascade-head">
+              <span id="cas-title">Battery Detail</span>
+              <span class="tag" id="cas-badge">LIVE</span>
+            </div>
+            <div class="cascade-spark" id="cas-spark">▁▂▃▄▅▆▇█  Flow: +24.5W</div>
+            <div id="cas-rows"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -478,14 +684,14 @@
       <div class="card col-3">
         <div class="card-head">
           <span class="card-title">CPU (60s)</span>
-          <span class="tag mono" id="sim-load">Load 1.92</span>
+          <span class="tag mono" id="sim-load">Load 1.42</span>
         </div>
         <div class="kpi">
-          <div class="kpi-value mono" id="sim-cpu">18.0%</div>
-          <div class="kpi-meta mono" id="sim-cpu-split">12.1U / 5.9S</div>
+          <div class="kpi-value mono" id="sim-cpu">14.0%</div>
+          <div class="kpi-meta mono" id="sim-cpu-split">9.5U / 4.5S</div>
         </div>
         <div class="spark-wrap"><svg class="spark-svg" id="spark-cpu" viewBox="0 0 240 46" preserveAspectRatio="none"></svg></div>
-        <div class="bar-track"><div class="seg seg-cyan" id="bar-cpu" style="width:18%"></div></div>
+        <div class="bar-track"><div class="seg seg-cyan" id="bar-cpu" style="width:14%"></div></div>
       </div>
 
       <div class="card col-3">
@@ -504,22 +710,22 @@
       <div class="card col-3">
         <div class="card-head">
           <span class="card-title">Unified Memory</span>
-          <span class="tag mono">16.0G</span>
+          <span class="tag mono">16.0G vm_stat</span>
         </div>
         <div class="kpi">
-          <div class="kpi-value mono" id="sim-ram">11.4G</div>
-          <div class="kpi-meta mono" id="sim-ram-avail">4.6G free</div>
+          <div class="kpi-value mono" id="sim-ram">11.2G</div>
+          <div class="kpi-meta mono" id="sim-ram-avail">4.8G free</div>
         </div>
         <div class="spark-wrap"><svg class="spark-svg" id="spark-ram" viewBox="0 0 240 46" preserveAspectRatio="none"></svg></div>
         <div class="bar-track">
-          <div class="seg seg-cyan" id="bar-ram" style="width:46%"></div>
+          <div class="seg seg-cyan" id="bar-ram" style="width:45%"></div>
           <div class="seg seg-violet" id="bar-comp" style="width:25%"></div>
         </div>
       </div>
 
       <div class="card col-3">
         <div class="card-head">
-          <span class="card-title">Disk &amp; Network</span>
+          <span class="card-title">Network (en0) &amp; Disk</span>
           <span class="tag mono" id="sim-vpn">VPN: DOWN</span>
         </div>
         <div class="kpi">
@@ -548,8 +754,8 @@
       </div>
     </section>
 
-    <section class="grid" id="setup">
-      <div class="card col-6">
+    <section class="grid" id="install">
+      <div class="card col-6" id="api">
         <div class="card-head">
           <span class="card-title">Quick Start &amp; CLI</span>
           <div class="controls">
@@ -567,94 +773,51 @@
         </div>
       </div>
 
-      <div class="card col-6">
+      <div class="card col-6" id="compare">
         <div class="card-head">
-          <span class="card-title">Design Guarantees</span>
-          <span class="tag mono">MIT License</span>
-        </div>
-        <table>
-          <thead>
-            <tr>
-              <th>Guarantee</th>
-              <th>Implementation</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Loopback Isolation</td>
-              <td class="mono">127.0.0.1:4598..4610 + Host header 403</td>
-            </tr>
-            <tr>
-              <td>Process Privacy</td>
-              <td class="mono">Reads name + PID + RSS only (never cmdline)</td>
-            </tr>
-            <tr>
-              <td>Zero Telemetry Leaks</td>
-              <td class="mono">No WAN IP, no Wi-Fi SSID, no BT MAC addresses</td>
-            </tr>
-            <tr>
-              <td>XSS Prevention</td>
-              <td class="mono">textContent / createTextNode only; zero innerHTML</td>
-            </tr>
-            <tr>
-              <td>Sleep/Wake Guard</td>
-              <td class="mono">Clamps dt &gt;= 0.5s, drops I/O samples &gt; 10.0s</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="card col-12">
-        <div class="card-head">
-          <span class="card-title">Apple Silicon Benchmark: mac-stats vs. exelban/stats</span>
+          <span class="card-title">Apple Silicon Footprint</span>
           <span class="tag mono">Measured via footprint</span>
         </div>
-        <table>
-          <thead>
-            <tr>
-              <th>Metric</th>
-              <th>mac-stats (v1.1)</th>
-              <th>exelban/stats</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Memory Footprint</td>
-              <td class="mono">~55 MB phys_footprint (56 MB peak)</td>
-              <td class="mono">~185 MB phys_footprint (188 MB peak)</td>
-            </tr>
-            <tr>
-              <td>Menu Bar Footprint</td>
-              <td class="mono">Single notch-safe pill (toggleable metrics)</td>
-              <td class="mono">Separate multi-widget menu bar items</td>
-            </tr>
-            <tr>
-              <td>Privacy &amp; Network</td>
-              <td class="mono">Zero outbound sockets · Zero Location prompts</td>
-              <td class="mono">Optional update/WAN checks · Location prompt for SSID</td>
-            </tr>
-            <tr>
-              <td>Local JSON API &amp; History</td>
-              <td class="mono">127.0.0.1 /api/stats + 365d SQLite WAL</td>
-              <td class="mono">No built-in HTTP API · Short-window charts</td>
-            </tr>
-          </tbody>
-        </table>
-        <p class="lead" style="margin-top:10px;margin-bottom:0;font-size:12px;">
-          Note: macOS Activity Monitor tracks <code>phys_footprint</code> (real private + compressed memory), whereas raw <code>RSS</code> can make native apps with compressed pages look artificially smaller.
-        </p>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Metric</th>
+                <th>mac-stats (v1.1.0)</th>
+                <th>exelban/stats</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Memory Footprint</td>
+                <td class="mono">~49 MB phys_footprint</td>
+                <td class="mono">~185 MB phys_footprint</td>
+              </tr>
+              <tr>
+                <td>Network Privacy</td>
+                <td class="mono">100% Air-Gapped</td>
+                <td class="mono">Optional update/WAN checks</td>
+              </tr>
+              <tr>
+                <td>Local API &amp; History</td>
+                <td class="mono">127.0.0.1:4598 + 365d WAL</td>
+                <td class="mono">No HTTP JSON API</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
 
     <footer class="footer">
       <div>
-        mac-stats · developed by <strong><a href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer" style="color:var(--text);text-decoration:none;">iMono</a></strong> (Monowar Husain) · MIT Licensed · Zero-bloat macOS telemetry.
+        mac-stats v1.1.0 · developed by <strong><a href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">iMono</a></strong> (Monowar Husain) · MIT License.
       </div>
       <div class="footer-links mono">
-        <a href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">imono.pro.bd</a>
-        <a href="https://github.com/MonowarHusain" target="_blank" rel="noopener">github.com/MonowarHusain</a>
-        <a href="https://mono.bro.bd" target="_blank" rel="noopener">mono.bro.bd</a>
-        <a href="https://github.com/MonowarHusain/mac-stats" target="_blank" rel="noopener">mac-stats (MIT)</a>
+        <a href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">iMono</a>
+        <a href="https://github.com/MonowarHusain/mac-stats" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/MonowarHusain/mac-stats/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">CHANGELOG.md</a>
+        <a href="https://github.com/MonowarHusain/mac-stats/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">SECURITY.md</a>
       </div>
     </footer>
   </div>
@@ -663,22 +826,197 @@
     (function () {
       "use strict";
       var SVG_NS = "http://www.w3.org/2000/svg";
+      var SPARK_BARS = "▁▂▃▄▅▆▇█";
       var el = function (id) { return document.getElementById(id); };
       var clearNode = function (node) { while (node.firstChild) node.removeChild(node.firstChild); };
 
+      function syncThemeBtn() {
+        var cur = document.documentElement.getAttribute("data-theme") || "dark";
+        el("theme-toggle").textContent = cur === "dark" ? "Light Mode" : "Dark Mode";
+      }
+      syncThemeBtn();
+      el("theme-toggle").addEventListener("click", function () {
+        var cur = document.documentElement.getAttribute("data-theme") || "dark";
+        var next = cur === "dark" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", next);
+        try { localStorage.setItem("mac-stats-theme", next); } catch (e) {}
+        syncThemeBtn();
+      });
+
       var pillState = { cpu: true, ram: true, battery: true, gpu: false };
       var spikeRemaining = 0;
-      var cpuVal = 18.0;
+      var cpuVal = 14.0;
       var gpuVal = 14.0;
-      var ramGb = 11.4;
+      var ramGb = 11.2;
       var ioVal = 428;
+      var battMode = "charging";
+      var activeCascade = "batt";
 
       var rings = {
-        cpu: [14, 16, 15, 19, 17, 18, 21, 16, 15, 18, 17, 19, 18, 16, 18],
-        gpu: [10, 12, 11, 14, 13, 15, 12, 11, 14, 16, 13, 12, 14, 15, 14],
-        ram: [69, 70, 70, 71, 71, 70, 71, 71, 72, 71, 71, 71, 71, 71, 71],
-        io: [220, 310, 290, 410, 380, 450, 360, 290, 420, 510, 390, 340, 440, 410, 428]
+        cpu: [12, 14, 15, 13, 16, 14, 18, 15, 14, 15, 13, 14],
+        gpu: [10, 12, 11, 14, 13, 15, 12, 11, 14, 16, 13, 14],
+        ram: [68, 69, 69, 70, 70, 70, 71, 70, 70, 71, 70, 70],
+        io: [220, 310, 290, 410, 380, 450, 360, 290, 420, 510, 390, 428],
+        batt: [77, 77, 78, 78, 78, 79, 79, 79, 80, 80, 80, 80]
       };
+
+      function sparkStr(values, lo, hi) {
+        var out = "";
+        var span = hi - lo;
+        for (var i = 0; i < values.length; i++) {
+          var r = span > 0 ? Math.max(0, Math.min(1, (values[i] - lo) / span)) : 0;
+          var idx = Math.min(SPARK_BARS.length - 1, Math.round(r * (SPARK_BARS.length - 1)));
+          out += SPARK_BARS.charAt(idx);
+        }
+        return out;
+      }
+
+      function battPowerWatts() {
+        if (battMode === "charging") return 24.5;
+        if (battMode === "hold") return 0.0;
+        return -8.2;
+      }
+
+      function battFlowLabel() {
+        var pw = battPowerWatts();
+        if (Math.abs(pw) < 0.05) return "0.0W";
+        return (pw > 0 ? "+" : "") + pw.toFixed(1) + "W";
+      }
+
+      function updatePillText() {
+        var parts = [];
+        if (pillState.cpu) parts.push(Math.round(cpuVal) + "%");
+        if (pillState.ram) parts.push(Math.round((ramGb / 16.0) * 100) + "%");
+        if (pillState.battery) parts.push("80% (" + battFlowLabel() + ")");
+        if (pillState.gpu) parts.push("G" + Math.round(gpuVal) + "%");
+        el("pill-btn").textContent = parts.length ? "◈ " + parts.join(" · ") : "◈";
+      }
+
+      function renderCascade() {
+        var panel = el("cascade-panel");
+        var ddHidden = el("dropdown-preview").classList.contains("hidden");
+        panel.classList.toggle("hidden", ddHidden);
+        if (ddHidden) return;
+
+        var triggers = document.querySelectorAll(".cascade-trigger");
+        for (var i = 0; i < triggers.length; i++) {
+          triggers[i].classList.toggle("active", triggers[i].getAttribute("data-panel") === activeCascade);
+        }
+
+        var rows = el("cas-rows");
+        clearNode(rows);
+        var items = [];
+        if (activeCascade === "batt") {
+          var pw = battPowerWatts();
+          var ma = battMode === "charging" ? "+2010" : (battMode === "hold" ? "0" : "-715");
+          el("cas-title").textContent = "Battery Detail";
+          el("cas-badge").textContent = battMode === "charging" ? "CHARGING" : (battMode === "hold" ? "80% HOLD" : "BATTERY");
+          el("cas-spark").textContent = sparkStr(rings.batt, 0, 100) + "  Flow: " + battFlowLabel();
+          items = [
+            ["State", battMode === "charging" ? "Charging · 42m to full" : (battMode === "hold" ? "On Hold (AC)" : "Discharging · 8h 40m")],
+            ["Power Flow", (pw >= 0 ? (pw === 0 ? "0.00W" : "+" + pw.toFixed(2) + "W") : pw.toFixed(2) + "W") + " · " + ma + "mA · 12.18V"],
+            ["Capacity", "4618 / 4790 mAh (96%)"],
+            ["Cycles / Temp", "64c · 31.2°C"],
+            ["Adapter", battMode === "discharging" ? "Disconnected" : "67.0 / 70W · 20.0V · 3350mA"]
+          ];
+        } else if (activeCascade === "ram") {
+          var rPct = ((ramGb / 16.0) * 100).toFixed(0);
+          var compG = 4.1;
+          var wiredG = 2.6;
+          var appG = Math.max(1.2, ramGb - compG - wiredG);
+          el("cas-title").textContent = "RAM Detail (vm_stat)";
+          el("cas-badge").textContent = "NOMINAL";
+          el("cas-spark").textContent = sparkStr(rings.ram, 0, 100) + "  Pressure: 29%";
+          items = [
+            ["Used / Free", ramGb.toFixed(2) + "G (" + rPct + "%) | " + (16.0 - ramGb).toFixed(2) + "G Free"],
+            ["Breakdown", "App " + appG.toFixed(1) + "G · Wired " + wiredG.toFixed(1) + "G · Comp " + compG.toFixed(1) + "G"],
+            ["Swap", "0.0M / 0.0M"],
+            ["Top Process #1", "WindowServer · 412M"],
+            ["Top Process #2", "Safari · 368M"]
+          ];
+        } else if (activeCascade === "net") {
+          el("cas-title").textContent = "Network (en0)";
+          el("cas-badge").textContent = "LAN UP";
+          el("cas-spark").textContent = sparkStr(rings.io, 0, 3000) + "  ↓ " + ioVal + " KB/s";
+          items = [
+            ["Primary NIC", "en0 (Wi-Fi) · MTU 1500"],
+            ["LAN IPv4", "192.168.1.24"],
+            ["Throughput", "↓ " + ioVal + " KB/s · ↑ 42 KB/s"],
+            ["Session Total", "↓ 1.84 GB · ↑ 0.21 GB (en0 only)"],
+            ["VPN Tunnel", "Disconnected (utun idle)"]
+          ];
+        } else {
+          el("cas-title").textContent = "Apple Silicon GPU";
+          el("cas-badge").textContent = "IOACCEL";
+          el("cas-spark").textContent = sparkStr(rings.gpu, 0, 100) + "  Util: " + Math.round(gpuVal) + "%";
+          items = [
+            ["Device Util", Math.round(gpuVal) + "%"],
+            ["Renderer / Tiler", Math.round(gpuVal * 0.85) + "% | " + Math.round(gpuVal * 0.45) + "%"],
+            ["GPU Memory", Math.round(320 + gpuVal * 8) + " / 512 MB"],
+            ["Thermal Level", cpuVal >= 85 ? "Serious" : "Nominal"]
+          ];
+        }
+        items.forEach(function (pair) {
+          var row = document.createElement("div");
+          row.className = "dd-row";
+          var k = document.createElement("span");
+          k.textContent = pair[0];
+          var v = document.createElement("span");
+          v.textContent = pair[1];
+          row.appendChild(k);
+          row.appendChild(v);
+          rows.appendChild(row);
+        });
+      }
+
+      var triggerEls = document.querySelectorAll(".cascade-trigger");
+      for (var t = 0; t < triggerEls.length; t++) {
+        (function (node) {
+          var select = function () {
+            activeCascade = node.getAttribute("data-panel");
+            renderCascade();
+          };
+          node.addEventListener("mouseenter", select);
+          node.addEventListener("click", select);
+        })(triggerEls[t]);
+      }
+
+      [
+        ["pwr-chg", "charging"],
+        ["pwr-hold", "hold"],
+        ["pwr-dis", "discharging"]
+      ].forEach(function (item) {
+        el(item[0]).addEventListener("click", function () {
+          battMode = item[1];
+          el("pwr-chg").classList.toggle("active", battMode === "charging");
+          el("pwr-hold").classList.toggle("active", battMode === "hold");
+          el("pwr-dis").classList.toggle("active", battMode === "discharging");
+          activeCascade = "batt";
+          el("dd-batt").textContent = "Bat: 80% (" + battFlowLabel() + ") · " + (battMode === "charging" ? "Charging" : (battMode === "hold" ? "Hold" : "Discharging"));
+          updatePillText();
+          renderCascade();
+        });
+      });
+
+      el("pill-btn").addEventListener("click", function () {
+        el("dropdown-preview").classList.toggle("hidden");
+        renderCascade();
+      });
+
+      [
+        ["tog-cpu", "cpu", "CPU"],
+        ["tog-ram", "ram", "RAM"],
+        ["tog-batt", "battery", "Battery"],
+        ["tog-gpu", "gpu", "GPU"]
+      ].forEach(function (item) {
+        el(item[0]).addEventListener("click", function () {
+          pillState[item[1]] = !pillState[item[1]];
+          var btn = el(item[0]);
+          btn.classList.toggle("active", pillState[item[1]]);
+          btn.textContent = (pillState[item[1]] ? "✓ " : "") + item[2];
+          updatePillText();
+        });
+      });
 
       var histData = [];
       for (var d = 364; d >= 0; d--) {
@@ -720,34 +1058,6 @@
         svg.appendChild(poly);
       }
 
-      function updatePillText() {
-        var parts = [];
-        if (pillState.cpu) parts.push(Math.round(cpuVal) + "%");
-        if (pillState.ram) parts.push(ramGb.toFixed(1) + "G");
-        if (pillState.battery) parts.push("80%");
-        if (pillState.gpu) parts.push("G" + Math.round(gpuVal) + "%");
-        el("pill-btn").textContent = parts.length ? "◈ " + parts.join(" · ") : "◈";
-      }
-
-      el("pill-btn").addEventListener("click", function () {
-        el("dropdown-preview").classList.toggle("hidden");
-      });
-
-      [
-        ["tog-cpu", "cpu", "CPU"],
-        ["tog-ram", "ram", "RAM"],
-        ["tog-batt", "battery", "Battery"],
-        ["tog-gpu", "gpu", "GPU"]
-      ].forEach(function (item) {
-        el(item[0]).addEventListener("click", function () {
-          pillState[item[1]] = !pillState[item[1]];
-          var btn = el(item[0]);
-          btn.classList.toggle("active", pillState[item[1]]);
-          btn.textContent = (pillState[item[1]] ? "✓ " : "") + item[2];
-          updatePillText();
-        });
-      });
-
       el("btn-spike").addEventListener("click", function () {
         spikeRemaining = 5;
         stepSim();
@@ -761,10 +1071,10 @@
           ramGb = 13.8;
           ioVal = 2400 + Math.round(Math.random() * 1800);
         } else {
-          cpuVal = Math.max(8, Math.min(34, cpuVal + (Math.random() - 0.5) * 7));
-          gpuVal = Math.max(5, Math.min(28, gpuVal + (Math.random() - 0.5) * 6));
+          cpuVal = Math.max(8, Math.min(34, cpuVal + (Math.random() - 0.5) * 6));
+          gpuVal = Math.max(5, Math.min(28, gpuVal + (Math.random() - 0.5) * 5));
           ramGb = 11.2 + (Math.random() - 0.5) * 0.4;
-          ioVal = Math.max(120, Math.min(820, ioVal + Math.round((Math.random() - 0.5) * 180)));
+          ioVal = Math.max(120, Math.min(820, ioVal + Math.round((Math.random() - 0.5) * 160)));
         }
         var ramPct = (ramGb / 16.0) * 100;
         pushRing(rings.cpu, cpuVal);
@@ -789,12 +1099,12 @@
           caffPill.textContent = "CAFFEINATE: OFF";
         }
 
-        var cpuColor = cpuVal >= 85 ? "#ef4444" : (cpuVal >= 65 ? "#f59e0b" : "#38bdf8");
-        var gpuColor = gpuVal >= 85 ? "#ef4444" : (gpuVal >= 65 ? "#f59e0b" : "#38bdf8");
+        var cpuColor = cpuVal >= 85 ? "var(--crimson)" : (cpuVal >= 65 ? "var(--amber)" : "var(--cyan)");
+        var gpuColor = gpuVal >= 85 ? "var(--crimson)" : (gpuVal >= 65 ? "var(--amber)" : "var(--cyan)");
         renderSpark("spark-cpu", rings.cpu, 100, cpuColor);
         renderSpark("spark-gpu", rings.gpu, 100, gpuColor);
-        renderSpark("spark-ram", rings.ram, 100, ramPct >= 85 ? "#ef4444" : "#38bdf8");
-        renderSpark("spark-io", rings.io, 0, "#38bdf8");
+        renderSpark("spark-ram", rings.ram, 100, ramPct >= 85 ? "var(--crimson)" : "var(--cyan)");
+        renderSpark("spark-io", rings.io, 0, "var(--cyan)");
 
         el("sim-cpu").textContent = cpuVal.toFixed(1) + "%";
         el("sim-cpu-split").textContent = (cpuVal * 0.68).toFixed(1) + "U / " + (cpuVal * 0.32).toFixed(1) + "S";
@@ -809,16 +1119,18 @@
 
         el("sim-ram").textContent = ramGb.toFixed(1) + "G";
         el("sim-ram-avail").textContent = (16.0 - ramGb).toFixed(1) + "G free";
-        el("bar-ram").style.width = Math.max(0, ramPct - 24).toFixed(1) + "%";
+        el("bar-ram").style.width = Math.max(0, ramPct - 25).toFixed(1) + "%";
 
         el("sim-net").textContent = ioVal >= 1024 ? (ioVal / 1024).toFixed(2) + " MB/s" : ioVal + " KB/s";
         el("sim-disk").textContent = "R " + (spikeRemaining > 0 ? "18.4" : "1.4") + " · W " + (spikeRemaining > 0 ? "9.2" : "0.8") + " MB/s";
 
-        el("dd-cpu").textContent = cpuVal.toFixed(1) + "% (User " + (cpuVal * 0.68).toFixed(1) + "% · Sys " + (cpuVal * 0.32).toFixed(1) + "%)";
-        el("dd-ram").textContent = ramGb.toFixed(1) + "G / 16.0G (" + (16.0 - ramGb).toFixed(1) + "G avail)";
-        el("dd-gpu").textContent = Math.round(gpuVal) + "% · " + Math.round(320 + gpuVal * 8) + "M";
+        el("dd-cpu").textContent = Math.round(cpuVal) + "% · 4p/12t";
+        el("dd-ram").textContent = "RAM: " + ramGb.toFixed(1) + " / 16.0 GB (" + Math.round(ramPct) + "%)";
+        el("dd-net").textContent = "Net en0: ↓ " + (ioVal >= 1024 ? (ioVal / 1024).toFixed(2) + " MB/s" : ioVal + " KB/s");
+        el("dd-batt").textContent = "Bat: 80% (" + battFlowLabel() + ") · " + (battMode === "charging" ? "Charging" : (battMode === "hold" ? "Hold" : "Discharging"));
         el("dd-therm").textContent = therm;
         updatePillText();
+        renderCascade();
       }
 
       function renderHistory() {
@@ -911,7 +1223,7 @@
         var btn = el("btn-copy");
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(txt).then(function () {
-            btn.textContent = "Copied";
+            btn.textContent = "Copied ✓";
             setTimeout(function () { btn.textContent = "Copy"; }, 1200);
           });
         } else {
@@ -921,7 +1233,7 @@
           ta.select();
           document.execCommand("copy");
           document.body.removeChild(ta);
-          btn.textContent = "Copied";
+          btn.textContent = "Copied ✓";
           setTimeout(function () { btn.textContent = "Copy"; }, 1200);
         }
       });
