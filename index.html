@@ -82,6 +82,15 @@
       -webkit-font-smoothing: antialiased;
       padding: 16px 20px 28px 20px;
     }
+    section[id],
+    .card[id] {
+      scroll-margin-top: 74px;
+    }
+    @media (max-width: 620px) {
+      body { padding: 12px 12px 24px 12px; }
+      .hero { padding: 15px; }
+      h1 { font-size: 22px; }
+    }
     a {
       color: var(--cyan);
       text-decoration: none;
@@ -1456,6 +1465,20 @@ curl -s -X POST http://127.0.0.1:4598/api/refresh
         el("tab-" + k).addEventListener("click", function () { renderInstallTab(k); });
       });
 
+      function syncTabFromHash() {
+        if (window.location.hash === "#api") renderInstallTab("cli");
+        else if (window.location.hash === "#install") renderInstallTab("dmg");
+      }
+      window.addEventListener("hashchange", syncTabFromHash);
+      var apiLinks = document.querySelectorAll('a[href="#api"]');
+      for (var al = 0; al < apiLinks.length; al++) {
+        apiLinks[al].addEventListener("click", function () { renderInstallTab("cli"); });
+      }
+      var instLinks = document.querySelectorAll('a[href="#install"]');
+      for (var il = 0; il < instLinks.length; il++) {
+        instLinks[il].addEventListener("click", function () { renderInstallTab("dmg"); });
+      }
+
       function copyText(txt, btn) {
         var finish = function () {
           btn.textContent = "Copied ✓";
@@ -1485,6 +1508,7 @@ curl -s -X POST http://127.0.0.1:4598/api/refresh
       }
 
       renderInstallTab("dmg");
+      syncTabFromHash();
       renderHistory();
       stepSim();
       setInterval(stepSim, 2000);
