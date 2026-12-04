@@ -1,0 +1,19 @@
+name: Feature Request
+description: Propose a new sensor, metric, or workflow improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Describe the telemetry metric or capability you want added.
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Resource & Privacy Impact
+      description: How can this be collected using local APIs/CLI tools without exceeding the <60 MB budget or adding external calls?
+    validations:
+      required: false

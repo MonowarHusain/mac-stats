@@ -1,0 +1,32 @@
+name: Bug Report
+description: Report a telemetry inaccuracy, menu bar UI bug, or packaging issue
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Concise description of the issue and expected behavior.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: mac-stats Version
+      placeholder: "v1.1.0 (run monitor.py --version)"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS & Hardware
+      placeholder: "macOS 15.x on Apple Silicon (M1/M2/M3/M4)"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (~/.mac-stats/mac-stats.log)
+      description: Paste any relevant lines from ~/.mac-stats/mac-stats.log (no personal paths/tokens).
+      render: text
