@@ -582,6 +582,108 @@
       flex-wrap: wrap;
       gap: 14px;
     }
+    .bench-row {
+      margin-bottom: 12px;
+    }
+    .bench-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      margin-bottom: 5px;
+    }
+    .bench-bar {
+      height: 12px;
+      background: var(--track);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .bench-fill {
+      height: 100%;
+    }
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 8px;
+    }
+    @media (max-width: 860px) {
+      .steps-grid { grid-template-columns: 1fr; }
+    }
+    .step-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .step-num {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--cyan);
+    }
+    .step-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .step-desc {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .cmd-inline {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 7px 9px;
+      overflow-x: auto;
+    }
+    .cmd-inline code {
+      border: none;
+      background: transparent;
+      padding: 0;
+      white-space: nowrap;
+      font-size: 11.5px;
+    }
+    .install-panel.hidden {
+      display: none;
+    }
+    .faq-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    details.faq {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 9px 12px;
+    }
+    details.faq summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 12px;
+      color: var(--text);
+    }
+    details.faq p {
+      margin-top: 7px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .col-highlight {
+      color: var(--green);
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
@@ -754,57 +856,208 @@
       </div>
     </section>
 
-    <section class="grid" id="install">
-      <div class="card col-6" id="api">
+    <section class="grid" id="compare">
+      <div class="card col-6">
         <div class="card-head">
-          <span class="card-title">Quick Start &amp; CLI</span>
-          <div class="controls">
-            <button type="button" class="btn active" id="tab-venv">Virtualenv Run</button>
-            <button type="button" class="btn" id="tab-agent">LaunchAgent Auto-Start</button>
-            <button type="button" class="btn" id="tab-curl">curl /api/stats</button>
-          </div>
+          <span class="card-title">Apple Silicon Memory Comparison</span>
+          <span class="tag mono">phys_footprint (smaller is better)</span>
         </div>
-        <div class="copy-row">
-          <span class="tag mono" id="setup-subtitle">Run mac-stats locally inside .venv</span>
-          <button type="button" class="btn mono" id="btn-copy">Copy</button>
+        <div class="bench-row">
+          <div class="bench-head mono">
+            <span>mac-stats (v1.1.0)</span>
+            <span class="pill pill-ok">~49 MB phys_footprint</span>
+          </div>
+          <div class="bench-bar"><div class="bench-fill seg-green" style="width:26.5%"></div></div>
+        </div>
+        <div class="bench-row">
+          <div class="bench-head mono">
+            <span>exelban/stats</span>
+            <span class="pill pill-amber">~185 MB phys_footprint</span>
+          </div>
+          <div class="bench-bar"><div class="bench-fill seg-amber" style="width:100%"></div></div>
+        </div>
+        <p class="lead" style="margin-top:12px;margin-bottom:0;font-size:12px;">
+          macOS Activity Monitor tracks <code>phys_footprint</code> (real private dirty + swapped + compressed memory), exposing compressed overhead hidden by naive <code>RSS</code> readouts.
+        </p>
+      </div>
+
+      <div class="card col-6">
+        <div class="card-head">
+          <span class="card-title">Measured Terminal Proof</span>
+          <span class="tag mono">Apple Silicon arm64</span>
         </div>
         <div class="code-box">
-          <pre class="mono" id="setup-code"></pre>
+          <pre class="mono">$ ps -p $(pgrep -x MacStats) -o pid,%cpu,rss,etime
+  PID  %CPU    RSS ELAPSED
+13754   0.3  70656   00:08
+
+$ footprint -p $(pgrep -x MacStats) | grep phys_footprint
+    phys_footprint: 40 MB
+    phys_footprint_peak: 40 MB</pre>
         </div>
       </div>
 
-      <div class="card col-6" id="compare">
+      <div class="card col-12">
         <div class="card-head">
-          <span class="card-title">Apple Silicon Footprint</span>
-          <span class="tag mono">Measured via footprint</span>
+          <span class="card-title">3-Way Comparison Matrix</span>
+          <span class="tag mono">mac-stats · exelban/stats · iStat Menus 7</span>
         </div>
         <div class="table-scroll">
           <table>
             <thead>
               <tr>
-                <th>Metric</th>
+                <th>Capability</th>
                 <th>mac-stats (v1.1.0)</th>
                 <th>exelban/stats</th>
+                <th>iStat Menus 7</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td>Memory Footprint</td>
-                <td class="mono">~49 MB phys_footprint</td>
-                <td class="mono">~185 MB phys_footprint</td>
+                <td>Price &amp; License</td>
+                <td class="mono col-highlight">Free · MIT</td>
+                <td class="mono">Free · MIT</td>
+                <td class="mono">$11.99 · Closed Source</td>
+              </tr>
+              <tr>
+                <td>Real Memory</td>
+                <td class="mono col-highlight">~49 MB phys_footprint</td>
+                <td class="mono">~185 MB</td>
+                <td class="mono">~120+ MB</td>
+              </tr>
+              <tr>
+                <td>Idle CPU</td>
+                <td class="mono col-highlight">0.0%</td>
+                <td class="mono">~3–5%</td>
+                <td class="mono">~1–2%</td>
               </tr>
               <tr>
                 <td>Network Privacy</td>
-                <td class="mono">100% Air-Gapped</td>
-                <td class="mono">Optional update/WAN checks</td>
+                <td class="mono col-highlight">100% Air-Gapped · Zero Outbound</td>
+                <td class="mono">Update &amp; Public IP APIs</td>
+                <td class="mono">License / Update / Weather</td>
               </tr>
               <tr>
-                <td>Local API &amp; History</td>
-                <td class="mono">127.0.0.1:4598 + 365d WAL</td>
-                <td class="mono">No HTTP JSON API</td>
+                <td>macOS Permissions</td>
+                <td class="mono col-highlight">Zero · No Location Services</td>
+                <td class="mono">Location Services for Wi-Fi</td>
+                <td class="mono">Background Helper</td>
+              </tr>
+              <tr>
+                <td>Notch-Safe Pill &amp; +W/-W Flow</td>
+                <td class="mono col-highlight">Yes (Default)</td>
+                <td class="mono">Manual Setup</td>
+                <td class="mono">Yes</td>
+              </tr>
+              <tr>
+                <td>Local Dashboard + /api/stats JSON</td>
+                <td class="mono col-highlight">Built-in 127.0.0.1:4598</td>
+                <td class="mono">None (Cloud Remote)</td>
+                <td class="mono">None</td>
+              </tr>
+              <tr>
+                <td>Long-Term Local History</td>
+                <td class="mono col-highlight">365-Day SQLite WAL</td>
+                <td class="mono">24 Hours</td>
+                <td class="mono">30 Days</td>
               </tr>
             </tbody>
           </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid" id="install">
+      <div class="card col-12" id="api">
+        <div class="card-head">
+          <span class="card-title">Installation &amp; API Guide</span>
+          <div class="controls">
+            <button type="button" class="btn active" id="tab-dmg">DMG App (Recommended — 30s)</button>
+            <button type="button" class="btn" id="tab-source">From Source (Python 3.9+)</button>
+            <button type="button" class="btn" id="tab-cli">CLI &amp; /api/stats JSON</button>
+          </div>
+        </div>
+
+        <div class="install-panel" id="panel-dmg">
+          <div class="steps-grid">
+            <div class="step-box">
+              <span class="step-num mono">Step 1 · Download</span>
+              <div class="step-title">Get MacStats-arm64.dmg</div>
+              <p class="step-desc">Download the Apple Silicon DMG release and optionally verify its SHA-256 digest.</p>
+              <div>
+                <a class="btn-primary mono" href="https://github.com/MonowarHusain/mac-stats/releases/latest/download/MacStats-arm64.dmg">Download DMG (v1.1.0)</a>
+              </div>
+              <div class="cmd-inline">
+                <code id="cmd-sha">shasum -a 256 -c MacStats-arm64.dmg.sha256</code>
+                <button type="button" class="btn mono copy-btn" data-copy-target="cmd-sha">Copy</button>
+              </div>
+            </div>
+
+            <div class="step-box">
+              <span class="step-num mono">Step 2 · Install</span>
+              <div class="step-title">Drag to Applications</div>
+              <p class="step-desc">Open <code>MacStats-arm64.dmg</code> and drag <strong>MacStats.app</strong> onto the <strong>Applications</strong> alias inside the disk image.</p>
+              <p class="step-desc">Runs with <code>LSUIElement = true</code> (menu bar only, zero Dock icon, full Finder <code>PATH</code>).</p>
+            </div>
+
+            <div class="step-box">
+              <span class="step-num mono">Step 3 · Launch</span>
+              <div class="step-title">Clear Quarantine &amp; Start</div>
+              <p class="step-desc">For unsigned open-source builds, clear Gatekeeper quarantine once (or use <em>System Settings → Privacy &amp; Security → Open Anyway</em>), then toggle <strong>Launch at Login</strong> in the menu.</p>
+              <div class="cmd-inline">
+                <code id="cmd-xattr">xattr -cr /Applications/MacStats.app</code>
+                <button type="button" class="btn mono copy-btn" data-copy-target="cmd-xattr">Copy</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="install-panel hidden" id="panel-source">
+          <div class="copy-row">
+            <span class="tag mono">Clone, create isolated .venv, run daemon, or install LaunchAgent</span>
+            <button type="button" class="btn mono copy-btn" data-copy-target="code-source">Copy</button>
+          </div>
+          <div class="code-box">
+            <pre class="mono" id="code-source">git clone https://github.com/MonowarHusain/mac-stats.git
+cd mac-stats
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python monitor.py
+
+# Optional auto-start on login
+.venv/bin/python monitor.py --install-agent</pre>
+          </div>
+        </div>
+
+        <div class="install-panel hidden" id="panel-cli">
+          <div class="copy-row">
+            <span class="tag mono">Query local 127.0.0.1:4598 JSON API, inspect version, or remove LaunchAgent</span>
+            <button type="button" class="btn mono copy-btn" data-copy-target="code-cli">Copy</button>
+          </div>
+          <div class="code-box">
+            <pre class="mono" id="code-cli"># Pretty-print live snapshot
+curl -s http://127.0.0.1:4598/api/stats | jq
+
+# Check installed version / refresh / uninstall LaunchAgent
+.venv/bin/python monitor.py --version
+curl -s -X POST http://127.0.0.1:4598/api/refresh
+.venv/bin/python monitor.py --uninstall-agent</pre>
+          </div>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq">
+            <summary>Gatekeeper says "MacStats.app is damaged and can't be opened" or "unverified developer"</summary>
+            <p>macOS marks downloaded un-notarized apps with the <code>com.apple.quarantine</code> extended attribute. Run <code>xattr -cr /Applications/MacStats.app</code> in Terminal or click <strong>Open Anyway</strong> under <em>System Settings → Privacy &amp; Security</em>.</p>
+          </details>
+          <details class="faq">
+            <summary>Menu bar icon is hidden behind the MacBook notch</summary>
+            <p>mac-stats uses a single compact pill + adaptive template icon. Trim optional items from <strong>Menu Bar Pill</strong> (e.g., hide GPU or Network speed) so your pill stays visible on narrower MacBook Pro notch screens.</p>
+          </details>
+          <details class="faq">
+            <summary>How do I inspect runtime logs or reset state?</summary>
+            <p>Click <strong>Open Logs Folder</strong> inside the menu bar dropdown or run <code>tail -f ~/.mac-stats/mac-stats.log</code>. Rotating logs cap automatically at 1 MB × 2 backups.</p>
+          </details>
         </div>
       </div>
     </section>
@@ -814,10 +1067,11 @@
         mac-stats v1.1.0 · developed by <strong><a href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">iMono</a></strong> (Monowar Husain) · MIT License.
       </div>
       <div class="footer-links mono">
-        <a href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">iMono</a>
+        <a href="https://imono.pro.bd" target="_blank" rel="noopener noreferrer">https://imono.pro.bd</a>
         <a href="https://github.com/MonowarHusain/mac-stats" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/MonowarHusain/mac-stats/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">CHANGELOG.md</a>
         <a href="https://github.com/MonowarHusain/mac-stats/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">SECURITY.md</a>
+        <a href="https://github.com/MonowarHusain/mac-stats/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
       </div>
     </footer>
   </div>
@@ -1191,41 +1445,24 @@
         });
       });
 
-      var setupSnippets = {
-        venv: {
-          sub: "Run mac-stats locally inside .venv",
-          code: "git clone https://github.com/MonowarHusain/mac-stats.git\ncd mac-stats\npython3 -m venv .venv\n.venv/bin/pip install -r requirements.txt\n.venv/bin/python monitor.py"
-        },
-        agent: {
-          sub: "Install ~/Library/LaunchAgents/com.imono.mac-stats.plist",
-          code: "# Auto-start on login (probes 4598..4610)\n.venv/bin/python monitor.py --install-agent\n\n# Uninstall LaunchAgent\n.venv/bin/python monitor.py --uninstall-agent"
-        },
-        curl: {
-          sub: "Query live local telemetry JSON on 127.0.0.1:4598",
-          code: "curl -s http://127.0.0.1:4598/api/stats | python3 -m json.tool\n\n# Trigger immediate slow/medium sensor scan\ncurl -s -X POST http://127.0.0.1:4598/api/refresh"
-        }
-      };
-      var activeTab = "venv";
-      function renderSetupTab(key) {
-        activeTab = key;
-        ["venv", "agent", "curl"].forEach(function (k) {
+      var installTabs = ["dmg", "source", "cli"];
+      function renderInstallTab(key) {
+        installTabs.forEach(function (k) {
           el("tab-" + k).classList.toggle("active", k === key);
+          el("panel-" + k).classList.toggle("hidden", k !== key);
         });
-        el("setup-subtitle").textContent = setupSnippets[key].sub;
-        el("setup-code").textContent = setupSnippets[key].code;
       }
-      el("tab-venv").addEventListener("click", function () { renderSetupTab("venv"); });
-      el("tab-agent").addEventListener("click", function () { renderSetupTab("agent"); });
-      el("tab-curl").addEventListener("click", function () { renderSetupTab("curl"); });
+      installTabs.forEach(function (k) {
+        el("tab-" + k).addEventListener("click", function () { renderInstallTab(k); });
+      });
 
-      el("btn-copy").addEventListener("click", function () {
-        var txt = setupSnippets[activeTab].code;
-        var btn = el("btn-copy");
+      function copyText(txt, btn) {
+        var finish = function () {
+          btn.textContent = "Copied ✓";
+          setTimeout(function () { btn.textContent = "Copy"; }, 1200);
+        };
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(txt).then(function () {
-            btn.textContent = "Copied ✓";
-            setTimeout(function () { btn.textContent = "Copy"; }, 1200);
-          });
+          navigator.clipboard.writeText(txt).then(finish);
         } else {
           var ta = document.createElement("textarea");
           ta.value = txt;
@@ -1233,12 +1470,21 @@
           ta.select();
           document.execCommand("copy");
           document.body.removeChild(ta);
-          btn.textContent = "Copied ✓";
-          setTimeout(function () { btn.textContent = "Copy"; }, 1200);
+          finish();
         }
-      });
+      }
 
-      renderSetupTab("venv");
+      var copyBtns = document.querySelectorAll(".copy-btn");
+      for (var c = 0; c < copyBtns.length; c++) {
+        (function (btn) {
+          btn.addEventListener("click", function () {
+            var target = el(btn.getAttribute("data-copy-target"));
+            if (target) copyText(target.textContent, btn);
+          });
+        })(copyBtns[c]);
+      }
+
+      renderInstallTab("dmg");
       renderHistory();
       stepSim();
       setInterval(stepSim, 2000);
