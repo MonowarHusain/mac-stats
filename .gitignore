@@ -6,3 +6,4 @@ build/
 dist/
 *.spec
 *.dmg
+website/node_modules/

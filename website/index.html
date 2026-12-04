@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>mac-stats — Air-Gapped macOS System Monitor by iMono</title>
+    <meta
+      name="description"
+      content="A notch-safe macOS menu bar monitor with live signed battery wattage (+W/-W), cascading side detail panels, and a hardened local web dashboard at 127.0.0.1:4598. ~49 MB phys_footprint, 0.0% idle CPU."
+    />
+    <meta property="og:title" content="mac-stats — Air-Gapped macOS System Monitor by iMono" />
+    <meta
+      property="og:description"
+      content="Air-gapped macOS telemetry. ~49 MB real memory. Zero cloud calls. Built by iMono."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://monowarhusain.github.io/mac-stats/" />
+    <meta property="og:image" content="https://monowarhusain.github.io/mac-stats/app-icon.png" />
+    <link rel="icon" type="image/png" href="/mac-stats/app-icon.png" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('mac-stats-theme');
+          var preferDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var theme = saved || (preferDark ? 'dark' : 'light');
+          document.documentElement.setAttribute('data-theme', theme);
+          if (theme === 'dark') document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
