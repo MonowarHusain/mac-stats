@@ -48,6 +48,28 @@ VERSION = APP_VERSION
 APP_VENDOR = "iMono"
 APP_VENDOR_URL = "https://imono.pro.bd"
 APP_REPO_URL = "https://github.com/MonowarHusain/mac-stats"
+
+
+def _ensure_macos_path() -> None:
+    """Ensure standard macOS system and Homebrew paths exist when launched from Finder."""
+    required = ["/usr/sbin", "/sbin", "/usr/bin", "/bin", "/opt/homebrew/bin"]
+    current = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+    for entry in required:
+        if entry not in current:
+            current.append(entry)
+    os.environ["PATH"] = os.pathsep.join(current)
+
+
+def resource_path(rel_path: str) -> Path:
+    """Resolve bundled asset paths in both PyInstaller frozen and source runs."""
+    if getattr(sys, "frozen", False):
+        base = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    else:
+        base = Path(__file__).resolve().parent
+    return base / rel_path
+
+
+_ensure_macos_path()
 BIND_HOST = "127.0.0.1"
 DEFAULT_PORT = 4598
 PORT_FALLBACK_MAX = 4610
@@ -3404,7 +3426,15 @@ class MacStatsApp(rumps.App):
         server: LocalStatsServer,
         guard: SingleInstanceGuard,
     ) -> None:
-        super().__init__(APP_NAME, title="◈ --% · --% · --", quit_button=None)
+        icon_file = resource_path("assets/menubarTemplate.png")
+        self._has_template_icon = icon_file.is_file()
+        super().__init__(
+            APP_NAME,
+            title="--% · --% · --" if self._has_template_icon else "◈ --% · --% · --",
+            icon=str(icon_file) if self._has_template_icon else None,
+            template=True if self._has_template_icon else None,
+            quit_button=None,
+        )
         self.collector = collector
         self.server = server
         self.guard = guard
@@ -3729,8 +3759,9 @@ class MacStatsApp(rumps.App):
             if clocks:
                 parts.append(str(clocks[0].get("time_24") or "--:--"))
         if not parts:
-            return "◈"
-        return "◈ " + " · ".join(parts)
+            return "" if self._has_template_icon else "◈"
+        joined = " · ".join(parts)
+        return joined if self._has_template_icon else f"◈ {joined}"
 
     def _update_slot_list(self, slots: List[rumps.MenuItem], lines: List[str], empty_label: str) -> None:
         effective = lines if lines else [empty_label]
